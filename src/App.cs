@@ -1,0 +1,985 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using Timer = System.Windows.Forms.Timer;
+
+namespace QuickDock
+{
+    /// <summary>Central controller: owns the data, the bar, menus, search and all actions.</summary>
+    public class App
+    {
+        public const string DragFormat = "QuickDock.Item";
+        public static readonly string[] HotkeyKeys = { "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+S", "Win+Alt+Space", "" };
+        public static readonly string[] HotkeyNames = { "Strg+Alt+Leertaste", "Strg+Umschalt+Leertaste", "Alt+Leertaste", "Strg+Alt+S", "Win+Alt+Leertaste", "Kein Hotkey" };
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public static App Current;
+        public Store Store;
+        public Theme Theme;
+        public float ScaleF = 1f;
+        public Font UiFont, UiFontBold, TitleFont, SmallFont, BigFont;
+        public Icon AppIcon;
+        public Control Ui;
+        public DockForm Dock;
+        public HintForm Hint;
+        public GroupPopup Popup;
+        public AppCatalog Catalog;
+        public bool MenuOpen;
+        SearchForm search;
+        NotifyIcon tray;
+        ContextMenuStrip trayMenu, currentMenu;
+        FileSystemWatcher watcher;
+        Timer saveTimer, reloadTimer;
+        bool savePending, cleanedUp;
+
+        public AppSettings Settings { get { return Store.Settings; } }
+        public int S(int v) { return (int)Math.Round(v * ScaleF); }
+        public int IconPx { get { return S(Settings.IconSize); } }
+        public bool GlassActive { get { return Settings.Glass; } }
+        public string FullPath(DockItem it) { return it == null ? null : Store.Resolve(it.Path); }
+        public void Post(Action a) { try { Ui.BeginInvoke(a); } catch { } }
+
+        // ================================================================= startup
+
+        public void Start(string[] args, EventWaitHandle searchSignal, EventWaitHandle exitSignal)
+        {
+            Current = this;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) ScaleF = g.DpiX / 96f;
+            UiFont = new Font("Segoe UI", 9.5f);
+            UiFontBold = new Font("Segoe UI Semibold", 9.5f);
+            TitleFont = new Font("Segoe UI Semibold", 10.5f);
+            SmallFont = new Font("Segoe UI", 8.5f);
+            BigFont = new Font("Segoe UI", 15.75f);
+            AppIcon = LoadAppIcon();
+
+            Ui = new Control();
+            IntPtr force = Ui.Handle;
+
+            Store = new Store();
+            Store.LoadSettings();
+            string firstRunMsg = null;
+            if (Store.ItemsExist)
+            {
+                try { Store.LoadItems(); }
+                catch (Exception ex)
+                {
+                    try { File.Copy(Store.ItemsPath, Store.ItemsPath + ".defekt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); } catch { }
+                    Store.Items = new List<DockItem>();
+                    firstRunMsg = "items.json konnte nicht gelesen werden (" + ex.Message + "). Eine Kopie wurde gesichert.";
+                }
+            }
+            else
+            {
+                firstRunMsg = FirstRunImport();
+                TrySaveItems();
+                SaveSettings();
+            }
+
+            Theme = Theme.Create(Settings.Theme);
+            IconCache.Init(Ui);
+            IconCache.Updated += OnIconsUpdated;
+            Catalog = new AppCatalog(Ui);
+            Hint = new HintForm(this);
+            Dock = new DockForm(this);
+            IntPtr dh = Dock.Handle;
+
+            saveTimer = new Timer { Interval = 600 };
+            saveTimer.Tick += delegate { saveTimer.Stop(); TrySaveItems(); };
+            reloadTimer = new Timer { Interval = 900 };
+            reloadTimer.Tick += delegate { reloadTimer.Stop(); ReloadFromDisk(); };
+
+            CreateTray();
+            PrefetchIcons();
+            Dock.ApplySettings();
+            RegisterHotkey();
+            PrefetchTargets();
+            if (Settings.SearchApps) Catalog.RefreshIfOld();
+            StartWatcher();
+
+            Application.ApplicationExit += delegate { Cleanup(); };
+            SystemEvents.SessionEnding += delegate { Cleanup(); };
+
+            var t = new Thread(() =>
+            {
+                var handles = new WaitHandle[] { searchSignal, exitSignal };
+                while (true)
+                {
+                    int which = WaitHandle.WaitAny(handles);
+                    if (which == 0) Post(ShowSearch);
+                    else { Post(Exit); return; }
+                }
+            }) { IsBackground = true };
+            t.Start();
+
+            if (firstRunMsg != null) Notify(firstRunMsg, ToolTipIcon.Info);
+            foreach (var a in args) if (a.Equals("/search", StringComparison.OrdinalIgnoreCase)) ShowSearch();
+        }
+
+        Icon LoadAppIcon()
+        {
+            try
+            {
+                using (var s = typeof(App).Assembly.GetManifestResourceStream("QuickDock.app.ico"))
+                    if (s != null) return new Icon(s, SystemInformation.SmallIconSize);
+            }
+            catch { }
+            return SystemIcons.Application;
+        }
+
+        string FirstRunImport()
+        {
+            string blob;
+            string folder = ToolbarImport.DetectFolder(out blob);
+            if (folder == null)
+                return "Willkommen! Zieh Programme, Ordner oder Links einfach auf die Leiste. Rechtsklick = alle Funktionen.";
+            var items = ToolbarImport.ImportFolder(Store, folder, blob, true);
+            if (items.Count == 0) return null;
+            Store.Items.AddRange(items);
+            Screen scr = Screen.PrimaryScreen;
+            foreach (int size in new[] { 24, 20, 16 })
+            {
+                int cell = S(size) + 2 * S(4);
+                if (items.Count * cell + S(8) <= scr.Bounds.Width || size == 16) { Settings.IconSize = size; break; }
+            }
+            return items.Count + " Verknüpfungen aus „" + folder + "“ übernommen.\nRechtsklick auf die Leiste = alle Funktionen · " + HotkeyLabel(Settings.Hotkey) + " = Suche";
+        }
+
+        void CreateTray()
+        {
+            trayMenu = NewMenu();
+            trayMenu.Opening += (s, e) =>
+            {
+                trayMenu.Renderer = new MenuRenderer(Theme);
+                trayMenu.Items.Clear();
+                AddGeneralItems(trayMenu.Items, Store.Items, null, Store.Items.Count);
+                e.Cancel = false;
+            };
+            tray = new NotifyIcon { Icon = AppIcon, Text = "QuickDock", ContextMenuStrip = trayMenu, Visible = true };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowSearch(); };
+        }
+
+        public void Notify(string text, ToolTipIcon icon)
+        {
+            try { tray.ShowBalloonTip(6000, "QuickDock", text, icon); } catch { }
+        }
+
+        void OnIconsUpdated(object s, EventArgs e)
+        {
+            if (Dock != null) Dock.Panel.Invalidate();
+            if (Popup != null && !Popup.IsDisposed) Popup.Panel.Invalidate();
+            if (search != null && !search.IsDisposed) search.RefreshIcons();
+        }
+
+        void PrefetchIcons()
+        {
+            foreach (var kv in Store.AllLinks()) IconCache.Get(FullPath(kv.Key), IconPx);
+        }
+
+        void PrefetchTargets()
+        {
+            foreach (var kv in Store.AllLinks()) IconCache.GetTarget(FullPath(kv.Key));
+        }
+
+        public Screen TargetScreen()
+        {
+            foreach (var s in Screen.AllScreens) if (s.DeviceName == Settings.ScreenName) return s;
+            return Screen.PrimaryScreen;
+        }
+
+        // ================================================================= persistence
+
+        public void Changed() { Changed(true); }
+
+        public void Changed(bool save)
+        {
+            if (Popup != null && !Popup.IsDisposed)
+            {
+                if (!Store.Contains(Popup.Group)) ClosePopup(); else Popup.Relayout();
+            }
+            Dock.Reposition();
+            if (search != null && !search.IsDisposed && search.Visible) search.Requery();
+            PrefetchIcons();
+            PrefetchTargets();
+            if (save) ScheduleSave();
+        }
+
+        void ScheduleSave() { savePending = true; saveTimer.Stop(); saveTimer.Start(); }
+
+        void TrySaveItems()
+        {
+            savePending = false;
+            try { Store.SaveItems(); }
+            catch (Exception ex) { Notify("Speichern fehlgeschlagen: " + ex.Message, ToolTipIcon.Error); }
+        }
+
+        public void SaveSettings()
+        {
+            try { Store.SaveSettings(); } catch { }
+        }
+
+        void StartWatcher()
+        {
+            if (watcher != null) { watcher.EnableRaisingEvents = false; watcher.Dispose(); watcher = null; }
+            try
+            {
+                Directory.CreateDirectory(Store.DataDir);
+                watcher = new FileSystemWatcher(Store.DataDir, "items.json");
+                watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+                FileSystemEventHandler h = (s, e) => Post(OnItemsFileChanged);
+                watcher.Changed += h;
+                watcher.Created += h;
+                watcher.Renamed += (s, e) => Post(OnItemsFileChanged);
+                watcher.EnableRaisingEvents = true;
+            }
+            catch { watcher = null; }
+        }
+
+        void OnItemsFileChanged()
+        {
+            if ((DateTime.UtcNow - Store.LastOwnSave).TotalSeconds < 3) return;
+            reloadTimer.Stop();
+            reloadTimer.Start();
+        }
+
+        void ReloadFromDisk()
+        {
+            if (savePending) return;
+            try { Store.LoadItems(); Store.ClearUndo(); Changed(false); }
+            catch { }
+        }
+
+        // ================================================================= launching
+
+        public void Launch(DockItem it, bool admin) { Launch(it, admin, null); }
+
+        public void Launch(DockItem it, bool admin, string extraArgs)
+        {
+            if (it == null || !it.IsLink) return;
+            it.Launches++;
+            it.LastLaunch = DateTime.UtcNow.Ticks;
+            ScheduleSave();
+            string path = FullPath(it);
+            var psi = new ProcessStartInfo(path) { UseShellExecute = true };
+            string args = JoinArgs(it.Args, extraArgs);
+            if (args.Length > 0) psi.Arguments = args;
+            string wd = string.IsNullOrEmpty(it.WorkDir) ? null : Environment.ExpandEnvironmentVariables(it.WorkDir);
+            if (wd == null && IsExecutable(path)) wd = SafeDir(path);
+            if (wd != null) psi.WorkingDirectory = wd;
+            if (admin || it.Admin) psi.Verb = "runas";
+            StartProcess(psi, it.Name);
+        }
+
+        public void LaunchAll(DockItem group)
+        {
+            if (group == null || group.Children == null) return;
+            foreach (var c in group.Children) if (c.IsLink) Launch(c, false);
+        }
+
+        public void StartProcess(ProcessStartInfo psi, string name)
+        {
+            Native.AllowSetForegroundWindow(-1);
+            RunSta(() =>
+            {
+                try { using (Process.Start(psi)) { } }
+                catch (Win32Exception ex)
+                {
+                    if (ex.NativeErrorCode != 1223) Post(() => Notify("„" + name + "“ konnte nicht gestartet werden:\n" + ex.Message, ToolTipIcon.Warning));
+                }
+                catch (Exception ex) { Post(() => Notify("„" + name + "“ konnte nicht gestartet werden:\n" + ex.Message, ToolTipIcon.Warning)); }
+            });
+        }
+
+        static void RunSta(ThreadStart a)
+        {
+            var t = new Thread(a) { IsBackground = true };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+        }
+
+        static bool IsExecutable(string p)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(p) || Shell.IsUrl(p) || Shell.IsShellPath(p) || !Path.IsPathRooted(p)) return false;
+                string ext = (Path.GetExtension(p) ?? "").ToLowerInvariant();
+                return ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".com";
+            }
+            catch { return false; }
+        }
+
+        static string SafeDir(string p)
+        {
+            try { return Path.GetDirectoryName(p); } catch { return null; }
+        }
+
+        static string Quote(string s) { return s.Contains(" ") && !s.StartsWith("\"") ? "\"" + s + "\"" : s; }
+
+        static string JoinArgs(params string[] parts)
+        {
+            var l = new List<string>();
+            foreach (var p in parts) if (!string.IsNullOrEmpty(p) && p.Trim().Length > 0) l.Add(p.Trim());
+            return string.Join(" ", l);
+        }
+
+        public void OpenLocation(DockItem it)
+        {
+            string full = FullPath(it);
+            if (string.IsNullOrEmpty(full) || Shell.IsUrl(full) || Shell.IsShellPath(full)) return;
+            RunSta(() =>
+            {
+                try
+                {
+                    string target = full;
+                    if (full.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var li = Shell.ReadLink(full);
+                        if (li != null && !string.IsNullOrEmpty(li.Target)) target = li.Target;
+                    }
+                    Native.AllowSetForegroundWindow(-1);
+                    if (Directory.Exists(target)) Process.Start("explorer.exe", Quote(target));
+                    else Process.Start("explorer.exe", "/select,\"" + target + "\"");
+                }
+                catch { }
+            });
+        }
+
+        public void OpenWith(DockItem it, string[] files, string url)
+        {
+            var parts = new List<string>();
+            if (files != null) foreach (var f in files) parts.Add("\"" + f + "\"");
+            if (url != null) parts.Add("\"" + url + "\"");
+            string extra = string.Join(" ", parts);
+            string full = FullPath(it);
+            TargetInfo ti = IconCache.GetTarget(full) ?? IconCache.ResolveNow(full);
+            ProcessStartInfo psi;
+            if (ti != null && ti.IsExe && !string.IsNullOrEmpty(ti.Target) && !string.Equals(full, ti.Target, StringComparison.OrdinalIgnoreCase))
+            {
+                psi = new ProcessStartInfo(ti.Target, JoinArgs(ti.Args, it.Args, extra)) { UseShellExecute = true };
+                string wd = !string.IsNullOrEmpty(ti.WorkDir) ? ti.WorkDir : SafeDir(ti.Target);
+                if (wd != null) psi.WorkingDirectory = wd;
+            }
+            else psi = new ProcessStartInfo(full, JoinArgs(it.Args, extra)) { UseShellExecute = true };
+            if (it.Admin) psi.Verb = "runas";
+            it.Launches++;
+            it.LastLaunch = DateTime.UtcNow.Ticks;
+            ScheduleSave();
+            StartProcess(psi, it.Name);
+        }
+
+        public void CopyTo(DockItem it, string[] files)
+        {
+            string full = FullPath(it);
+            TargetInfo ti = IconCache.GetTarget(full) ?? IconCache.ResolveNow(full);
+            if (ti == null || !ti.IsFolder || string.IsNullOrEmpty(ti.Target)) return;
+            string dest = ti.Target;
+            RunSta(() => Shell.CopyFiles(files, dest));
+        }
+
+        // ================================================================= editing
+
+        public void HandleDrop(DropInfo d)
+        {
+            DockItem dragged = d.DraggedId != null ? Store.FindById(d.DraggedId) : null;
+            switch (d.Mode)
+            {
+                case DropMode.Insert:
+                    if (dragged != null) MoveItem(dragged, d.List, d.Group, d.Index);
+                    else AddExternal(d, d.List, d.Index);
+                    break;
+                case DropMode.Into:
+                    if (d.Target == null || d.Target.Children == null) return;
+                    if (dragged != null) MoveItem(dragged, d.Target.Children, d.Target, d.Target.Children.Count);
+                    else AddExternal(d, d.Target.Children, d.Target.Children.Count);
+                    break;
+                case DropMode.MakeGroup:
+                    if (dragged != null && d.Target != null) MakeGroup(d.Target, dragged);
+                    break;
+                case DropMode.OpenWith:
+                    if (d.Target != null) OpenWith(d.Target, d.Files, d.Url);
+                    break;
+                case DropMode.CopyTo:
+                    if (d.Target != null && d.Files != null) CopyTo(d.Target, d.Files);
+                    break;
+            }
+            if (Popup != null && Popup.Spring) ClosePopup();
+        }
+
+        void AddExternal(DropInfo d, List<DockItem> list, int index)
+        {
+            var added = new List<DockItem>();
+            if (d.Files != null)
+                foreach (var f in d.Files) { var it = ToolbarImport.MakeItem(Store, f); if (it != null) added.Add(it); }
+            else if (d.Url != null) added.Add(CreateUrlItem(d.Url, d.UrlTitle));
+            InsertItems(list, index, added);
+        }
+
+        void InsertItems(List<DockItem> list, int index, List<DockItem> added)
+        {
+            if (added.Count == 0) return;
+            Store.PushUndo();
+            index = Math.Max(0, Math.Min(index, list.Count));
+            list.InsertRange(index, added);
+            Changed();
+        }
+
+        DockItem CreateUrlItem(string url, string title)
+        {
+            string name = title;
+            if (string.IsNullOrEmpty(name))
+            {
+                Uri u;
+                name = Uri.TryCreate(url, UriKind.Absolute, out u) && !string.IsNullOrEmpty(u.Host) ? u.Host.Replace("www.", "") : url;
+            }
+            return new DockItem { Name = name, Path = url };
+        }
+
+        public void AfterInternalDrag()
+        {
+            if (Popup != null && Popup.Spring) Post(() => { if (Popup != null && Popup.Spring) ClosePopup(); });
+        }
+
+        public void MoveItem(DockItem it, List<DockItem> toList, DockItem toGroup, int index)
+        {
+            List<DockItem> fromList; DockItem fromGroup;
+            if (!Store.FindParent(it, out fromList, out fromGroup)) return;
+            if (it.IsGroup && toGroup != null) return;
+            int old = fromList.IndexOf(it);
+            if (fromList == toList && (index == old || index == old + 1)) return;
+            Store.PushUndo();
+            fromList.RemoveAt(old);
+            if (fromList == toList && old < index) index--;
+            index = Math.Max(0, Math.Min(index, toList.Count));
+            toList.Insert(index, it);
+            if (fromGroup != null && fromGroup != toGroup && fromGroup.Children.Count == 0) Store.Items.Remove(fromGroup);
+            Changed();
+        }
+
+        public void MakeGroup(DockItem target, DockItem dragged)
+        {
+            List<DockItem> tl, dl; DockItem tg, dg;
+            if (!Store.FindParent(target, out tl, out tg) || tg != null) return;
+            if (!Store.FindParent(dragged, out dl, out dg)) return;
+            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            if (string.IsNullOrEmpty(name)) return;
+            Store.PushUndo();
+            dl.Remove(dragged);
+            int idx = tl.IndexOf(target);
+            tl[idx] = new DockItem { Kind = DockItem.KGroup, Name = name, Children = new List<DockItem> { target, dragged } };
+            if (dg != null && dg.Children.Count == 0) Store.Items.Remove(dg);
+            Changed();
+        }
+
+        public void NewGroup(int index)
+        {
+            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            if (string.IsNullOrEmpty(name)) return;
+            InsertItems(Store.Items, index, new List<DockItem> { new DockItem { Kind = DockItem.KGroup, Name = name, Children = new List<DockItem>() } });
+        }
+
+        void NewGroupWith(DockItem it)
+        {
+            List<DockItem> list; DockItem grp;
+            if (!Store.FindParent(it, out list, out grp)) return;
+            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            if (string.IsNullOrEmpty(name)) return;
+            Store.PushUndo();
+            int rootIndex = grp == null ? Store.Items.IndexOf(it) : Store.Items.IndexOf(grp) + 1;
+            list.Remove(it);
+            if (grp == null) rootIndex = Math.Min(rootIndex, Store.Items.Count);
+            var g = new DockItem { Kind = DockItem.KGroup, Name = name, Children = new List<DockItem> { it } };
+            Store.Items.Insert(Math.Max(0, Math.Min(rootIndex, Store.Items.Count)), g);
+            if (grp != null && grp.Children.Count == 0) Store.Items.Remove(grp);
+            Changed();
+        }
+
+        public void Ungroup(DockItem g)
+        {
+            int idx = Store.Items.IndexOf(g);
+            if (idx < 0) return;
+            Store.PushUndo();
+            Store.Items.RemoveAt(idx);
+            if (g.Children != null) Store.Items.InsertRange(idx, g.Children);
+            Changed();
+        }
+
+        public void Remove(DockItem it)
+        {
+            List<DockItem> list; DockItem grp;
+            if (!Store.FindParent(it, out list, out grp)) return;
+            Store.PushUndo();
+            list.Remove(it);
+            if (grp != null && grp.Children.Count == 0) Store.Items.Remove(grp);
+            Changed();
+            Notify("„" + it.Name + "“ entfernt. Rückgängig: Rechtsklick auf die Leiste → Rückgängig.", ToolTipIcon.None);
+        }
+
+        public void Rename(DockItem it)
+        {
+            string name = InputDialog.Ask(this, "Umbenennen", "Name:", it.Name);
+            if (string.IsNullOrEmpty(name) || name == it.Name) return;
+            Store.PushUndo();
+            it.Name = name;
+            Changed();
+        }
+
+        public void Edit(DockItem it)
+        {
+            using (var f = new EditForm(this, it))
+            {
+                if (f.ShowDialog() != DialogResult.OK) return;
+                Store.PushUndo();
+                IconCache.Forget(FullPath(it));
+                f.ApplyTo(it);
+                IconCache.Forget(FullPath(it));
+                Changed();
+            }
+        }
+
+        void AddSeparator(List<DockItem> list, int index)
+        {
+            InsertItems(list, index, new List<DockItem> { new DockItem { Kind = DockItem.KSep, Name = "Trennlinie" } });
+        }
+
+        void AddFilesDialog(List<DockItem> list, int index)
+        {
+            using (var d = new OpenFileDialog
+            {
+                Multiselect = true, DereferenceLinks = false, Title = "Programme oder Dateien hinzufügen",
+                Filter = "Programme und Verknüpfungen|*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms|Alle Dateien|*.*"
+            })
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                var added = new List<DockItem>();
+                foreach (var f in d.FileNames) { var it = ToolbarImport.MakeItem(Store, f); if (it != null) added.Add(it); }
+                InsertItems(list, index, added);
+            }
+        }
+
+        void AddFolderDialog(List<DockItem> list, int index)
+        {
+            using (var d = new FolderBrowserDialog { Description = "Ordner oder Laufwerk für die Leiste wählen", ShowNewFolderButton = false })
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                var it = ToolbarImport.MakeItem(Store, d.SelectedPath);
+                if (it != null) InsertItems(list, index, new List<DockItem> { it });
+            }
+        }
+
+        void AddUrlDialog(List<DockItem> list, int index)
+        {
+            string url = InputDialog.Ask(this, "Webseite hinzufügen", "Adresse (URL):", "https://");
+            if (string.IsNullOrEmpty(url) || url == "https://") return;
+            if (!Shell.IsUrl(url)) url = "https://" + url;
+            InsertItems(list, index, new List<DockItem> { CreateUrlItem(url, null) });
+        }
+
+        public void AddCatalogApp(AppEntry e)
+        {
+            DockItem it = Shell.IsShellPath(e.Path) ? new DockItem { Name = e.Name, Path = e.Path } : ToolbarImport.MakeItem(Store, e.Path);
+            if (it == null) return;
+            it.Name = e.Name;
+            InsertItems(Store.Items, Store.Items.Count, new List<DockItem> { it });
+        }
+
+        void ImportFolderDialog()
+        {
+            string blob;
+            string detected = ToolbarImport.DetectFolder(out blob);
+            using (var d = new FolderBrowserDialog { Description = "Ordner mit Verknüpfungen importieren (z. B. eine alte Taskleisten-Symbolleiste)", ShowNewFolderButton = false })
+            {
+                if (detected != null) d.SelectedPath = detected;
+                if (d.ShowDialog() != DialogResult.OK) return;
+                var r = MessageBox.Show("Als eigene Gruppe importieren?\n\nJa = als Gruppe „" + Path.GetFileName(d.SelectedPath) + "“\nNein = einzeln ans Ende der Leiste",
+                    "Ordner importieren", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (r == DialogResult.Cancel) return;
+                var items = ToolbarImport.ImportFolder(Store, d.SelectedPath, blob, r == DialogResult.No);
+                if (items.Count == 0) { Notify("Keine Verknüpfungen gefunden.", ToolTipIcon.Info); return; }
+                if (r == DialogResult.Yes)
+                {
+                    var kids = new List<DockItem>();
+                    foreach (var it in items) if (!it.IsGroup) kids.Add(it);
+                    items = new List<DockItem> { new DockItem { Kind = DockItem.KGroup, Name = Path.GetFileName(d.SelectedPath), Children = kids } };
+                }
+                InsertItems(Store.Items, Store.Items.Count, items);
+            }
+        }
+
+        public void Undo()
+        {
+            if (!Store.CanUndo) return;
+            ClosePopup();
+            Store.Undo();
+            Changed();
+        }
+
+        // ================================================================= backup / data folder
+
+        void ExportBackup()
+        {
+            using (var d = new SaveFileDialog { Filter = "ZIP-Archiv|*.zip", FileName = "QuickDock-Sicherung-" + DateTime.Now.ToString("yyyy-MM-dd") + ".zip" })
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    TrySaveItems();
+                    if (File.Exists(d.FileName)) File.Delete(d.FileName);
+                    using (var zip = ZipFile.Open(d.FileName, ZipArchiveMode.Create))
+                    {
+                        zip.CreateEntryFromFile(Store.ItemsPath, "items.json");
+                        if (Directory.Exists(Store.LinksDir))
+                            foreach (var f in Directory.GetFiles(Store.LinksDir)) zip.CreateEntryFromFile(f, "Links/" + Path.GetFileName(f));
+                    }
+                    Notify("Sicherung gespeichert:\n" + d.FileName, ToolTipIcon.Info);
+                }
+                catch (Exception ex) { MessageBox.Show("Sicherung fehlgeschlagen:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            }
+        }
+
+        void ImportBackup()
+        {
+            using (var d = new OpenFileDialog { Filter = "QuickDock-Sicherung|*.zip" })
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                if (MessageBox.Show("Die aktuelle Leiste wird durch die Sicherung ersetzt.\n(Rückgängig ist danach über das Menü möglich.)", "Sicherung importieren",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                string tmp = Path.Combine(Path.GetTempPath(), "QuickDock-Import-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    ZipFile.ExtractToDirectory(d.FileName, tmp);
+                    string items = Path.Combine(tmp, "items.json");
+                    if (!File.Exists(items)) throw new Exception("Keine items.json im Archiv.");
+                    var js = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                    var file = js.Deserialize<ItemsFile>(File.ReadAllText(items));
+                    if (file == null || file.Items == null) throw new Exception("items.json ist leer oder ungültig.");
+                    string links = Path.Combine(tmp, "Links");
+                    Directory.CreateDirectory(Store.LinksDir);
+                    if (Directory.Exists(links))
+                        foreach (var f in Directory.GetFiles(links)) File.Copy(f, Path.Combine(Store.LinksDir, Path.GetFileName(f)), true);
+                    Store.PushUndo();
+                    File.Copy(items, Store.ItemsPath, true);
+                    Store.LoadItems();
+                    Changed();
+                    Notify("Sicherung importiert.", ToolTipIcon.Info);
+                }
+                catch (Exception ex) { MessageBox.Show("Import fehlgeschlagen:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                finally { try { Directory.Delete(tmp, true); } catch { } }
+            }
+        }
+
+        void ChangeDataDir(string newDir)
+        {
+            try
+            {
+                newDir = Path.GetFullPath(newDir);
+                if (string.Equals(newDir.TrimEnd('\\'), Store.DataDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+                bool useExisting = false;
+                if (File.Exists(Path.Combine(newDir, "items.json")))
+                {
+                    var r = MessageBox.Show("In diesem Ordner liegt bereits eine QuickDock-Leiste.\n\nJa = diese Leiste verwenden\nNein = meine aktuelle Leiste dorthin kopieren (überschreibt)",
+                        "Datenordner", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                    if (r == DialogResult.Cancel) return;
+                    useExisting = r == DialogResult.Yes;
+                }
+                string oldLinks = Store.LinksDir;
+                Directory.CreateDirectory(Path.Combine(newDir, "Links"));
+                if (!useExisting && Directory.Exists(oldLinks))
+                    foreach (var f in Directory.GetFiles(oldLinks)) File.Copy(f, Path.Combine(newDir, "Links", Path.GetFileName(f)), true);
+                Settings.DataDir = string.Equals(newDir, Store.LocalDir, StringComparison.OrdinalIgnoreCase) ? null : newDir;
+                if (useExisting) Store.LoadItems(); else Store.SaveItems();
+                Store.ClearUndo();
+                SaveSettings();
+                StartWatcher();
+                Changed(false);
+            }
+            catch (Exception ex) { MessageBox.Show("Datenordner konnte nicht geändert werden:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+
+        // ================================================================= settings / hotkey / autostart
+
+        public static bool AutostartEnabled
+        {
+            get
+            {
+                try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("QuickDock") != null; }
+                catch { return false; }
+            }
+        }
+
+        static void SetAutostart(bool on)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (on) k.SetValue("QuickDock", "\"" + Application.ExecutablePath + "\"");
+                    else k.DeleteValue("QuickDock", false);
+                }
+            }
+            catch { }
+        }
+
+        public void ShowSettings()
+        {
+            using (var f = new SettingsForm(this))
+            {
+                if (f.ShowDialog() != DialogResult.OK) return;
+                bool autostart;
+                f.ApplyTo(Settings, out autostart);
+                if (autostart != AutostartEnabled) SetAutostart(autostart);
+                if (!string.IsNullOrEmpty(f.NewDataDir)) ChangeDataDir(f.NewDataDir);
+                Theme = Theme.Create(Settings.Theme);
+                SaveSettings();
+                RegisterHotkey();
+                ClosePopup();
+                Dock.ApplySettings();
+                PrefetchIcons();
+                if (Settings.SearchApps) Catalog.RefreshIfOld();
+            }
+        }
+
+        public static string HotkeyLabel(string key)
+        {
+            int i = Array.IndexOf(HotkeyKeys, key ?? "");
+            return i >= 0 ? HotkeyNames[i] : (key ?? "");
+        }
+
+        void RegisterHotkey()
+        {
+            Native.UnregisterHotKey(Dock.Handle, 1);
+            string hk = Settings.Hotkey;
+            if (string.IsNullOrEmpty(hk)) return;
+            int mods = 0, vk = 0;
+            foreach (var part in hk.Split('+'))
+            {
+                switch (part)
+                {
+                    case "Ctrl": mods |= Native.MOD_CONTROL; break;
+                    case "Alt": mods |= Native.MOD_ALT; break;
+                    case "Shift": mods |= Native.MOD_SHIFT; break;
+                    case "Win": mods |= Native.MOD_WIN; break;
+                    case "Space": vk = 0x20; break;
+                    default: if (part.Length == 1) vk = char.ToUpperInvariant(part[0]); break;
+                }
+            }
+            if (vk == 0) return;
+            if (!Native.RegisterHotKey(Dock.Handle, 1, mods | Native.MOD_NOREPEAT, vk))
+                Notify("Der Such-Hotkey " + HotkeyLabel(hk) + " wird schon von einem anderen Programm benutzt. Bitte in den Einstellungen einen anderen wählen.", ToolTipIcon.Warning);
+        }
+
+        // ================================================================= popups / search / menus
+
+        public void ToggleGroupPopup(DockItem group, Rectangle anchor)
+        {
+            if (Popup != null && !Popup.IsDisposed && Popup.Group == group) { ClosePopup(); return; }
+            OpenGroupPopup(group, anchor, false);
+        }
+
+        public void OpenGroupPopup(DockItem group, Rectangle anchor, bool spring)
+        {
+            if (Popup != null && !Popup.IsDisposed && Popup.Group == group) return;
+            ClosePopup();
+            Hint.HideHint();
+            Popup = new GroupPopup(this, group, anchor, spring);
+            Popup.Show();
+        }
+
+        public void ClosePopup()
+        {
+            var p = Popup;
+            Popup = null;
+            if (p != null && !p.IsDisposed) p.Close();
+        }
+
+        public void ClosePopupSoon() { Post(ClosePopup); }
+
+        public void ShowSearch()
+        {
+            ClosePopup();
+            Hint.HideHint();
+            if (search == null || search.IsDisposed) search = new SearchForm(this);
+            search.ShowSearch();
+        }
+
+        void ToggleVisible()
+        {
+            Settings.Visible = !Settings.Visible;
+            SaveSettings();
+            ClosePopup();
+            Dock.ApplySettings();
+        }
+
+        public ContextMenuStrip NewMenu()
+        {
+            var m = new ContextMenuStrip { Renderer = new MenuRenderer(Theme), ShowImageMargin = false, ShowCheckMargin = true, Font = new Font("Segoe UI", 9.5f) };
+            m.Opening += delegate { MenuOpen = true; };
+            m.Closed += delegate { MenuOpen = false; };
+            return m;
+        }
+
+        public static ToolStripMenuItem MI(string text, Action a)
+        {
+            var m = new ToolStripMenuItem(text);
+            if (a != null) m.Click += delegate { a(); };
+            return m;
+        }
+
+        public void ShowContextMenu(Control src, DockItem it, DockItem container, Point screenPt, Rectangle anchor)
+        {
+            Hint.HideHint();
+            if (currentMenu != null) { currentMenu.Dispose(); currentMenu = null; }
+            var m = NewMenu();
+            currentMenu = m;
+            var items = m.Items;
+            List<DockItem> list = container != null ? container.Children : Store.Items;
+            int insertAt = it != null ? list.IndexOf(it) + 1 : list.Count;
+
+            if (it != null && it.IsLink)
+            {
+                var open = MI("Öffnen", () => Launch(it, false));
+                open.Font = new Font(m.Font, FontStyle.Bold);
+                items.Add(open);
+                items.Add(MI("Als Administrator ausführen", () => Launch(it, true)));
+                string full = FullPath(it);
+                bool isFile = !Shell.IsUrl(full) && !Shell.IsShellPath(full);
+                if (isFile) items.Add(MI("Dateispeicherort öffnen", () => OpenLocation(it)));
+                items.Add(new ToolStripSeparator());
+                items.Add(MI("Umbenennen …", () => Rename(it)));
+                items.Add(MI("Bearbeiten …", () => Edit(it)));
+                if (isFile) items.Add(MI("Windows-Eigenschaften …", () => Shell.ShowProperties(full)));
+                var mv = new ToolStripMenuItem("In Gruppe verschieben");
+                foreach (var g in Store.Items)
+                    if (g.IsGroup && g != container) mv.DropDownItems.Add(MI(g.Name, () => MoveItem(it, g.Children, g, g.Children.Count)));
+                if (mv.DropDownItems.Count > 0) mv.DropDownItems.Add(new ToolStripSeparator());
+                mv.DropDownItems.Add(MI("Neue Gruppe …", () => NewGroupWith(it)));
+                if (container != null)
+                    mv.DropDownItems.Add(MI("Aus der Gruppe herausnehmen", () => MoveItem(it, Store.Items, null, Store.Items.IndexOf(container) + 1)));
+                items.Add(mv);
+                items.Add(new ToolStripSeparator());
+                items.Add(MI("Aus der Leiste entfernen", () => Remove(it)));
+            }
+            else if (it != null && it.IsGroup)
+            {
+                var open = MI("Öffnen", () => ToggleGroupPopup(it, anchor));
+                open.Font = new Font(m.Font, FontStyle.Bold);
+                items.Add(open);
+                items.Add(MI("Alle starten", () => LaunchAll(it)));
+                items.Add(new ToolStripSeparator());
+                items.Add(MI("Umbenennen …", () => Rename(it)));
+                items.Add(MI("Gruppe auflösen", () => Ungroup(it)));
+                items.Add(MI("Gruppe mit Inhalt entfernen", () => Remove(it)));
+            }
+            else if (it != null && it.IsSep)
+            {
+                items.Add(MI("Trennlinie entfernen", () => Remove(it)));
+            }
+            if (it != null) items.Add(new ToolStripSeparator());
+            AddGeneralItems(items, list, container, insertAt);
+
+            Form f = src.FindForm();
+            if (f != null) Native.SetForegroundWindow(f.Handle);
+            m.Show(screenPt);
+        }
+
+        void AddGeneralItems(ToolStripItemCollection items, List<DockItem> list, DockItem container, int insertAt)
+        {
+            var add = new ToolStripMenuItem("Hinzufügen");
+            add.DropDownItems.Add(MI("Programm oder Datei …", () => AddFilesDialog(list, insertAt)));
+            add.DropDownItems.Add(MI("Ordner oder Laufwerk …", () => AddFolderDialog(list, insertAt)));
+            add.DropDownItems.Add(MI("Webseite (URL) …", () => AddUrlDialog(list, insertAt)));
+            add.DropDownItems.Add(MI("Installierte App (über die Suche) …", ShowSearch));
+            add.DropDownItems.Add(new ToolStripSeparator());
+            add.DropDownItems.Add(MI("Trennlinie", () => AddSeparator(list, insertAt)));
+            if (container == null) add.DropDownItems.Add(MI("Neue Gruppe …", () => NewGroup(insertAt)));
+            items.Add(add);
+            var s = MI("Suchen …", ShowSearch);
+            s.ShortcutKeyDisplayString = HotkeyLabel(Settings.Hotkey);
+            items.Add(s);
+            if (Store.CanUndo) items.Add(MI("Rückgängig", Undo));
+            var lk = MI("Leiste sperren", () => { Settings.Locked = !Settings.Locked; SaveSettings(); });
+            lk.Checked = Settings.Locked;
+            items.Add(lk);
+            items.Add(new ToolStripSeparator());
+            items.Add(MI("Einstellungen …", ShowSettings));
+            var more = new ToolStripMenuItem("Weitere");
+            more.DropDownItems.Add(MI("Ordner importieren …", ImportFolderDialog));
+            more.DropDownItems.Add(MI("Sicherung exportieren …", ExportBackup));
+            more.DropDownItems.Add(MI("Sicherung importieren …", ImportBackup));
+            more.DropDownItems.Add(MI("Datenordner öffnen", () => StartProcess(new ProcessStartInfo(Store.DataDir) { UseShellExecute = true }, "Datenordner")));
+            items.Add(more);
+            items.Add(MI(Settings.Visible ? "Leiste ausblenden" : "Leiste einblenden", ToggleVisible));
+            items.Add(MI("QuickDock beenden", Exit));
+        }
+
+        // ================================================================= shutdown
+
+        public void Exit()
+        {
+            Cleanup();
+            Application.Exit();
+        }
+
+        public void Cleanup()
+        {
+            if (cleanedUp) return;
+            cleanedUp = true;
+            try { if (savePending) TrySaveItems(); } catch { }
+            try { if (Dock != null && !Dock.IsDisposed) { Native.UnregisterHotKey(Dock.Handle, 1); Dock.RemoveAppBar(); } } catch { }
+            try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
+        }
+
+        public static void ReportCrash(Exception ex)
+        {
+            try
+            {
+                var app = Current;
+                string dir = app != null && app.Store != null ? app.Store.LocalDir : Path.GetTempPath();
+                File.AppendAllText(Path.Combine(dir, "error.log"), DateTime.Now + "  " + ex + Environment.NewLine + Environment.NewLine);
+                if (app != null) app.Notify("Ein Fehler ist aufgetreten (Details in error.log): " + ex.Message, ToolTipIcon.Warning);
+            }
+            catch { }
+        }
+    }
+
+    static class Program
+    {
+        [STAThread]
+        static void Main(string[] args)
+        {
+            bool created;
+            var mutex = new Mutex(true, @"Local\QuickDock.SingleInstance", out created);
+            bool exit = Array.Exists(args, a => a.Equals("/exit", StringComparison.OrdinalIgnoreCase));
+            if (!created)
+            {
+                // already running: "/exit" ends it, anything else opens its search.
+                // Hand our foreground right to it, so the search window really gets the keyboard focus.
+                Native.AllowSetForegroundWindow(-1);
+                try { using (var ev = EventWaitHandle.OpenExisting(exit ? @"Local\QuickDock.Exit" : @"Local\QuickDock.ShowSearch")) ev.Set(); } catch { }
+                return;
+            }
+            if (exit) return;
+            var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\QuickDock.ShowSearch");
+            var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\QuickDock.Exit");
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => App.ReportCrash(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                var ex = e.ExceptionObject as Exception;
+                if (ex != null) App.ReportCrash(ex);
+                if (App.Current != null) App.Current.Cleanup();
+            };
+            var app = new App();
+            app.Start(args, signal, exitSignal);
+            Application.Run();
+            GC.KeepAlive(mutex);
+        }
+    }
+}

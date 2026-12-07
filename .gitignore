@@ -1,0 +1,14 @@
+# build output (create it with build.ps1)
+QuickDock.exe
+*.pdb
+
+# portable mode data and logs
+Data/
+portable.txt
+error.log
+
+# temp files
+*.tmp
+*.bak
+Thumbs.db
+desktop.ini

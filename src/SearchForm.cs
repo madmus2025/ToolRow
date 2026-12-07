@@ -1,0 +1,399 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace QuickDock
+{
+    /// <summary>Spotlight-style quick launcher (global hotkey): type a few letters, press Enter.</summary>
+    public class SearchForm : Form
+    {
+        class Result
+        {
+            public string Title, Sub, Icon, Glyph;
+            public DockItem Item; public AppEntry Entry;
+            public string Url, OpenPath, Calc;
+            public int Score;
+        }
+
+        readonly App app;
+        readonly TextBox box;
+        readonly ResultView view;
+        List<Result> results = new List<Result>();
+        int sel;
+        bool menuOpen;
+        const int MaxRows = 8;
+
+        public SearchForm(App app)
+        {
+            this.app = app;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            KeyPreview = true;
+            AutoScaleMode = AutoScaleMode.None;
+            Text = "QuickDock Suche";
+            if (app.AppIcon != null) Icon = app.AppIcon;
+            box = new TextBox { BorderStyle = BorderStyle.None, Font = app.BigFont };
+            view = new ResultView(this);
+            Controls.Add(box);
+            Controls.Add(view);
+            box.TextChanged += delegate { Requery(); };
+            box.KeyDown += OnBoxKeyDown;
+            Deactivate += delegate { if (!menuOpen) Hide(); };
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ClassStyle |= Native.CS_DROPSHADOW;
+                cp.ExStyle |= Native.WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+
+        int RowH { get { return app.S(46); } }
+        int Pad { get { return app.S(16); } }
+        int IconArea { get { return app.S(40); } }
+
+        public void ShowSearch()
+        {
+            var th = app.Theme;
+            BackColor = th.PopupBg;
+            box.BackColor = th.PopupBg;
+            box.ForeColor = th.Text;
+            box.Text = "";
+            Requery();
+            Screen scr = Screen.FromPoint(Cursor.Position);
+            Width = app.S(640);
+            DoLayoutInternal();
+            Rectangle wa = scr.WorkingArea;
+            Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + wa.Height / 5);
+            if (!Visible) Show();
+            Native.SetCorners(Handle, 2);
+            Native.SendMessageStr(box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, "Programm, Verknüpfung oder App suchen …");
+            Native.SetForegroundWindow(Handle);
+            Activate();
+            box.Focus();
+            if (app.Settings.SearchApps) app.Catalog.RefreshIfOld();
+        }
+
+        void DoLayoutInternal()
+        {
+            int x = Pad + IconArea;
+            box.SetBounds(x, app.S(18), Width - x - Pad, box.PreferredHeight);
+            int top = box.Bottom + app.S(14);
+            int rows = Math.Max(1, Math.Min(MaxRows, results.Count));
+            view.SetBounds(1, top, Width - 2, rows * RowH + app.S(8) + app.S(30));
+            Height = view.Bottom + 1;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var th = app.Theme;
+            var g = e.Graphics;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            using (var p = new Pen(th.Border))
+            {
+                g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+                g.DrawLine(p, 1, view.Top - 1, Width - 2, view.Top - 1);
+            }
+            using (var f = new Font("Segoe MDL2 Assets", 14f))
+            using (var b = new SolidBrush(th.SubText))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                g.DrawString("", f, b, new RectangleF(Pad, box.Top, IconArea - app.S(8), box.Height), sf);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape) { Hide(); e.Handled = true; }
+        }
+
+        // ------------------------------------------------------------ search
+
+        public void Requery()
+        {
+            string q = box.Text.Trim();
+            var res = new List<Result>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var links = app.Store.AllLinks();
+            if (q.Length == 0)
+            {
+                // most recently used first; without history the bar order (stable sort via index)
+                var order = new Dictionary<DockItem, int>();
+                for (int i = 0; i < links.Count; i++) order[links[i].Key] = i;
+                links.Sort((a, b) =>
+                {
+                    int c = b.Key.LastLaunch.CompareTo(a.Key.LastLaunch);
+                    if (c == 0) c = b.Key.Launches.CompareTo(a.Key.Launches);
+                    return c != 0 ? c : order[a.Key].CompareTo(order[b.Key]);
+                });
+                int score = 10000;
+                foreach (var kv in links) { res.Add(FromItem(kv.Key, kv.Value, score--)); if (res.Count >= MaxRows) break; }
+            }
+            else
+            {
+                string calc = TryCalc(q);
+                if (calc != null) res.Add(new Result { Title = "= " + calc, Sub = "Rechner · Enter kopiert das Ergebnis", Calc = calc, Glyph = "", Score = 50000 });
+                if (Regex.IsMatch(q, @"^(https?://|www\.)\S+$", RegexOptions.IgnoreCase))
+                    res.Add(new Result { Title = q, Sub = "Webseite öffnen", Url = q.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + q : q, Icon = "https://x", Score = 40000 });
+                if (Regex.IsMatch(q, @"^([a-zA-Z]:\\|\\\\)"))
+                    res.Add(new Result { Title = q, Sub = "Pfad öffnen", OpenPath = q, Glyph = "", Score = 40000 });
+                foreach (var kv in links)
+                {
+                    int s = Score(kv.Key.Name, q);
+                    if (s <= 0) continue;
+                    res.Add(FromItem(kv.Key, kv.Value, s + 150 + Math.Min(200, kv.Key.Launches * 10)));
+                    if (kv.Key.Name != null) seen.Add(kv.Key.Name);
+                }
+                if (app.Settings.SearchApps)
+                {
+                    foreach (var a in app.Catalog.Items)
+                    {
+                        if (seen.Contains(a.Name)) continue;
+                        int s = Score(a.Name, q);
+                        if (s <= 0) continue;
+                        res.Add(new Result { Title = a.Name, Sub = "Installierte App · Strg+Enter = zur Leiste hinzufügen", Entry = a, Icon = a.Path, Score = s });
+                    }
+                }
+            }
+            res.Sort((x, y) => y.Score.CompareTo(x.Score));
+            if (res.Count > MaxRows) res.RemoveRange(MaxRows, res.Count - MaxRows);
+            results = res;
+            sel = 0;
+            if (IsHandleCreated) DoLayoutInternal();
+            view.Invalidate();
+            Invalidate();
+        }
+
+        Result FromItem(DockItem it, DockItem grp, int score)
+        {
+            return new Result
+            {
+                Title = it.Name, Sub = grp != null ? "In der Leiste › " + grp.Name : "In der Leiste",
+                Item = it, Icon = app.FullPath(it), Score = score
+            };
+        }
+
+        static int Score(string name, string q)
+        {
+            if (string.IsNullOrEmpty(name)) return 0;
+            string n = name.ToLowerInvariant();
+            string[] toks = q.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (toks.Length == 0) return 0;
+            int total = 0;
+            foreach (var t in toks)
+            {
+                int s = Score1(n, t);
+                if (s <= 0) return 0;
+                total += s;
+            }
+            return total / toks.Length;
+        }
+
+        static int Score1(string n, string q)
+        {
+            if (n == q) return 1000;
+            if (n.StartsWith(q, StringComparison.Ordinal)) return 900 - Math.Min(100, n.Length - q.Length);
+            for (int i = 1; i < n.Length; i++)
+                if (!char.IsLetterOrDigit(n[i - 1]) && char.IsLetterOrDigit(n[i]) && n.Length - i >= q.Length && string.CompareOrdinal(n, i, q, 0, q.Length) == 0)
+                    return 800 - Math.Min(100, i);
+            if (q.Length >= 2)
+            {
+                var ini = new StringBuilder();
+                for (int i = 0; i < n.Length; i++)
+                    if (char.IsLetterOrDigit(n[i]) && (i == 0 || !char.IsLetterOrDigit(n[i - 1]))) ini.Append(n[i]);
+                if (ini.ToString().StartsWith(q, StringComparison.Ordinal)) return 700;
+            }
+            int idx = n.IndexOf(q, StringComparison.Ordinal);
+            if (idx >= 0) return 600 - Math.Min(100, idx);
+            if (q.Length >= 2)
+            {
+                int qi = 0, gaps = 0, last = -1;
+                for (int i = 0; i < n.Length && qi < q.Length; i++)
+                    if (n[i] == q[qi]) { if (last >= 0) gaps += i - last - 1; last = i; qi++; }
+                if (qi == q.Length) return Math.Max(1, 300 - gaps * 10);
+            }
+            return 0;
+        }
+
+        static string TryCalc(string q)
+        {
+            if (!Regex.IsMatch(q, @"^[\d\s+\-*/().,%]+$") || !Regex.IsMatch(q, @"\d\s*[+\-*/%]\s*[\d(]")) return null;
+            try
+            {
+                string expr = q.Replace(",", ".");
+                object v = new System.Data.DataTable().Compute(expr, null);
+                double d = Convert.ToDouble(v, CultureInfo.InvariantCulture);
+                if (double.IsNaN(d) || double.IsInfinity(d)) return null;
+                return d.ToString("0.##########", CultureInfo.CurrentCulture);
+            }
+            catch { return null; }
+        }
+
+        // ------------------------------------------------------------ keys / run
+
+        void OnBoxKeyDown(object s, KeyEventArgs e)
+        {
+            switch (e.KeyCode)
+            {
+                case Keys.Down: MoveSel(1); break;
+                case Keys.Up: MoveSel(-1); break;
+                case Keys.PageDown: MoveSel(MaxRows); break;
+                case Keys.PageUp: MoveSel(-MaxRows); break;
+                case Keys.Enter: Run(sel, e.Shift ? "admin" : e.Control ? "add" : e.Alt ? "location" : "open"); break;
+                case Keys.Escape: Hide(); break;
+                default: return;
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+
+        void MoveSel(int d)
+        {
+            if (results.Count == 0) return;
+            sel = Math.Max(0, Math.Min(results.Count - 1, sel + d));
+            view.Invalidate();
+        }
+
+        void Run(int i, string how)
+        {
+            if (i < 0 || i >= results.Count) return;
+            var r = results[i];
+            if (how == "add")
+            {
+                if (r.Entry != null) { app.AddCatalogApp(r.Entry); box.Focus(); Requery(); }
+                return;
+            }
+            Hide();
+            if (r.Calc != null) { try { Clipboard.SetText(r.Calc); } catch { } return; }
+            if (r.Url != null) { app.StartProcess(new ProcessStartInfo(r.Url) { UseShellExecute = true }, r.Url); return; }
+            if (r.OpenPath != null) { app.StartProcess(new ProcessStartInfo(r.OpenPath) { UseShellExecute = true }, r.OpenPath); return; }
+            if (r.Item != null)
+            {
+                if (how == "location") app.OpenLocation(r.Item);
+                else app.Launch(r.Item, how == "admin");
+                return;
+            }
+            if (r.Entry != null)
+            {
+                var psi = new ProcessStartInfo(r.Entry.Path) { UseShellExecute = true };
+                if (how == "admin") psi.Verb = "runas";
+                app.StartProcess(psi, r.Entry.Name);
+            }
+        }
+
+        void ShowRowMenu(int i, Point screenPt)
+        {
+            if (i < 0 || i >= results.Count) return;
+            var r = results[i];
+            var m = app.NewMenu();
+            m.Items.Add(App.MI("Starten", () => Run(i, "open")));
+            if (r.Item != null || r.Entry != null) m.Items.Add(App.MI("Als Administrator ausführen", () => Run(i, "admin")));
+            if (r.Entry != null) m.Items.Add(App.MI("Zur Leiste hinzufügen", () => Run(i, "add")));
+            if (r.Item != null) m.Items.Add(App.MI("Dateispeicherort öffnen", () => Run(i, "location")));
+            menuOpen = true;
+            m.Closed += delegate { menuOpen = false; };
+            m.Show(screenPt);
+        }
+
+        public void RefreshIcons() { if (Visible) view.Invalidate(); }
+
+        // ------------------------------------------------------------ result list
+
+        class ResultView : Control
+        {
+            readonly SearchForm f;
+            Point lastMouse;
+
+            public ResultView(SearchForm f)
+            {
+                this.f = f;
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                SetStyle(ControlStyles.Selectable, false);
+                TabStop = false;
+            }
+
+            int RowAt(Point p)
+            {
+                int i = (p.Y - f.app.S(4)) / f.RowH;
+                return p.Y >= f.app.S(4) && i >= 0 && i < f.results.Count ? i : -1;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var app = f.app; var th = app.Theme; var g = e.Graphics;
+                g.Clear(th.PopupBg);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                int rowH = f.RowH, y = app.S(4);
+                using (var tb = new SolidBrush(th.Text))
+                using (var sb = new SolidBrush(th.SubText))
+                using (var sf = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                {
+                    if (f.results.Count == 0)
+                        g.DrawString("Keine Treffer", app.UiFont, sb, new RectangleF(app.S(24), y, Width - app.S(48), rowH), sf);
+                    for (int i = 0; i < f.results.Count; i++)
+                    {
+                        var r = f.results[i];
+                        var rr = new Rectangle(app.S(8), y, Width - app.S(16), rowH);
+                        if (i == f.sel) Theme.FillRound(g, rr, Color.FromArgb(th.Dark ? 75 : 45, th.Accent), app.S(6));
+                        int px = app.S(32);
+                        var ir = new Rectangle(rr.X + app.S(10), rr.Y + (rowH - px) / 2, px, px);
+                        Bitmap b = r.Icon != null ? IconCache.Get(r.Icon, px) : null;
+                        if (b != null) ItemPanel.DrawBitmap(g, b, ir);
+                        else if (r.Glyph != null)
+                        {
+                            Theme.FillRound(g, ir, Color.FromArgb(40, th.Text), app.S(6));
+                            using (var gf = new Font("Segoe MDL2 Assets", 13f))
+                            using (var c = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                                g.DrawString(r.Glyph, gf, tb, ir, c);
+                        }
+                        else ItemPanel.DrawPlaceholder(g, th, r.Title, ir);
+                        float tx = ir.Right + app.S(12), tw = rr.Right - tx - app.S(10);
+                        g.DrawString(r.Title ?? "", app.TitleFont, tb, new RectangleF(tx, rr.Y + app.S(3), tw, rowH / 2f), sf);
+                        g.DrawString(r.Sub ?? "", app.SmallFont, sb, new RectangleF(tx, rr.Y + rowH / 2f - app.S(1), tw, rowH / 2f - app.S(4)), sf);
+                        y += rowH;
+                    }
+                    string foot = "↵ Starten     ⇧+↵ Als Admin     Strg+↵ Zur Leiste     Alt+↵ Speicherort     Esc Schließen";
+                    using (var c = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                        g.DrawString(foot, app.SmallFont, sb, new RectangleF(app.S(8), Height - app.S(30), Width - app.S(16), app.S(26)), c);
+                }
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (e.Location == lastMouse) return;
+                lastMouse = e.Location;
+                int i = RowAt(e.Location);
+                if (i >= 0 && i != f.sel) { f.sel = i; Invalidate(); }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                int i = RowAt(e.Location);
+                if (i < 0) return;
+                if (e.Button == MouseButtons.Left)
+                {
+                    Keys m = ModifierKeys;
+                    f.Run(i, (m & Keys.Shift) != 0 ? "admin" : (m & Keys.Control) != 0 ? "add" : "open");
+                }
+                else if (e.Button == MouseButtons.Right) f.ShowRowMenu(i, PointToScreen(e.Location));
+            }
+        }
+    }
+}
