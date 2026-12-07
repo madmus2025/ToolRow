@@ -132,3 +132,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 This creates `ToolRow.exe` and closes a running instance first. The source is in `src\`.
 The README screenshots are rendered by `tools\make-screenshots.ps1` with demo icons, using ToolRow's real drawing code.
 If something goes wrong at runtime, the details are in `%APPDATA%\ToolRow\error.log`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

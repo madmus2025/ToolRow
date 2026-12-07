@@ -130,3 +130,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Das erzeugt `ToolRow.exe` und beendet vorher eine laufende Instanz. Der Quellcode liegt in `src\`.
 Die Screenshots im README rendert `tools\make-screenshots.ps1` mit Demo-Icons und dem echten Zeichencode von ToolRow.
 Tritt zur Laufzeit ein Fehler auf, steht er in `%APPDATA%\ToolRow\error.log`.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).
