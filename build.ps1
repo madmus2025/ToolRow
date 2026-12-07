@@ -15,7 +15,7 @@ if ($running) {
 
 $sources = Get-ChildItem "$root\src\*.cs" | ForEach-Object { $_.FullName }
 $refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll',
-        'Microsoft.CSharp.dll', 'System.Data.dll', 'System.Xml.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll' |
+        'Microsoft.CSharp.dll', 'System.Data.dll', 'System.Xml.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'Accessibility.dll' |
         ForEach-Object { "/r:$(Join-Path $fw $_)" }
 
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:3 `

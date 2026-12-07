@@ -287,16 +287,32 @@ namespace QuickDock
             return "";
         }
 
-        public static string DetectFolder(out string blob)
+        /// <summary>
+        /// Finds the folder behind the old taskbar toolbar. order receives the button names in the order
+        /// the toolbar shows them, or null if only the registry hint was found (it names the files, but
+        /// not reliably in the order of the toolbar).
+        /// </summary>
+        public static string DetectFolder(out List<string> order)
         {
-            blob = ReadToolbarBlob();
-            if (blob.Length == 0) return null;
-            var cands = new List<string>();
-            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), 2);
-            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), 1);
-            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), 1);
-            cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch"));
+            order = null;
+            var cands = CandidateFolders();
+
+            // 1. the toolbar that is shown right now: exact order
             string best = null; int bestScore = 0;
+            foreach (var bar in TaskbarToolbars.Read())
+                foreach (var d in cands)
+                {
+                    int score = Matches(d, bar.Names);
+                    if (score < 3) continue;
+                    if (Path.GetFileName(d).Equals(bar.Title, StringComparison.OrdinalIgnoreCase)) score += 1000;
+                    if (score > bestScore) { bestScore = score; best = d; order = bar.Names; }
+                }
+            if (best != null) return best;
+
+            // 2. fallback: the toolbar settings in the registry
+            string blob = ReadToolbarBlob();
+            if (blob.Length == 0) return null;
+            bestScore = 0;
             foreach (var d in cands)
             {
                 string[] files;
@@ -306,6 +322,42 @@ namespace QuickDock
                 if (score > bestScore) { bestScore = score; best = d; }
             }
             return bestScore >= 3 ? best : null;
+        }
+
+        static List<string> CandidateFolders()
+        {
+            var cands = new List<string>();
+            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), 2);
+            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), 1);
+            AddDirs(cands, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), 1);
+            cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch"));
+            return cands;
+        }
+
+        /// <summary>How many entries of the folder appear among the toolbar's button names.</summary>
+        static int Matches(string folder, List<string> names)
+        {
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            int n = 0;
+            try
+            {
+                foreach (var e in Directory.GetFileSystemEntries(folder))
+                    if (set.Contains(Path.GetFileName(e)) || set.Contains(Path.GetFileNameWithoutExtension(e))) n++;
+            }
+            catch { }
+            return n;
+        }
+
+        /// <summary>The button order of the taskbar toolbar that shows this folder, or null.</summary>
+        public static List<string> LiveOrderFor(string folder)
+        {
+            List<string> best = null; int bestScore = 2;
+            foreach (var bar in TaskbarToolbars.Read())
+            {
+                int score = Matches(folder, bar.Names);
+                if (score > bestScore) { bestScore = score; best = bar.Names; }
+            }
+            return best;
         }
 
         static void AddDirs(List<string> list, string root, int depth)
@@ -321,45 +373,82 @@ namespace QuickDock
             }
         }
 
-        public static List<DockItem> ImportFolder(Store store, string folder, string blob, bool subfoldersAsGroups)
+        /// <summary>
+        /// Imports the files of a folder (and its subfolders as groups) in the order of the taskbar
+        /// toolbar. order: the toolbar's button names; null = look for a toolbar showing this folder.
+        /// </summary>
+        public static List<DockItem> ImportFolder(Store store, string folder, List<string> order, bool subfoldersAsGroups)
         {
             var result = new List<DockItem>();
-            string[] files;
-            try { files = Directory.GetFiles(folder); } catch { return result; }
+            string[] entries;
+            try { entries = Directory.GetFileSystemEntries(folder); } catch { return result; }
             var list = new List<string>();
-            foreach (var f in files)
+            foreach (var e in entries)
             {
-                string n = Path.GetFileName(f);
+                string n = Path.GetFileName(e);
                 if (n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || n.StartsWith("~$") || n.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
-                try { if ((File.GetAttributes(f) & FileAttributes.Hidden) != 0) continue; } catch { continue; }
-                list.Add(f);
-            }
-            blob = blob ?? "";
-            list.Sort((a, b) =>
-            {
-                int ia = Pos(blob, a), ib = Pos(blob, b);
-                if (ia != ib) return ia.CompareTo(ib);
-                return string.Compare(Path.GetFileName(a), Path.GetFileName(b), StringComparison.CurrentCultureIgnoreCase);
-            });
-            foreach (var f in list) { var it = MakeItem(store, f); if (it != null) result.Add(it); }
-            if (subfoldersAsGroups)
-            {
-                string[] dirs;
-                try { dirs = Directory.GetDirectories(folder); } catch { dirs = new string[0]; }
-                foreach (var d in dirs)
+                try
                 {
-                    try { if ((File.GetAttributes(d) & FileAttributes.Hidden) != 0) continue; } catch { continue; }
-                    var kids = ImportFolder(store, d, blob, false);
-                    if (kids.Count > 0) result.Add(new DockItem { Kind = DockItem.KGroup, Name = Path.GetFileName(d), Children = kids });
+                    var attr = File.GetAttributes(e);
+                    if ((attr & FileAttributes.Hidden) != 0) continue;
+                    if ((attr & FileAttributes.Directory) != 0 && !subfoldersAsGroups) continue;
+                }
+                catch { continue; }
+                list.Add(e);
+            }
+            if (order == null) order = LiveOrderFor(folder);
+            OrderEntries(list, order, order == null ? ReadToolbarBlob() : null);
+            foreach (var e in list)
+            {
+                if (Directory.Exists(e))
+                {
+                    var kids = ImportFolder(store, e, new List<string>(), false);   // inside a group: alphabetical
+                    if (kids.Count > 0) result.Add(new DockItem { Kind = DockItem.KGroup, Name = Path.GetFileName(e), Children = kids });
+                }
+                else
+                {
+                    var it = MakeItem(store, e);
+                    if (it != null) result.Add(it);
                 }
             }
             return result;
         }
 
-        static int Pos(string blob, string file)
+        /// <summary>
+        /// Sorts paths by their position in order (toolbar names: file name with or without extension,
+        /// or the localized display name such as "Editor"), else by their position in the registry blob.
+        /// Anything not found goes to the end, alphabetically.
+        /// </summary>
+        public static void OrderEntries(List<string> paths, List<string> order, string blob)
         {
-            int i = blob.IndexOf(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase);
-            return i < 0 ? int.MaxValue : i;
+            var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in paths) rank[p] = Rank(p, order, blob);
+            paths.Sort((a, b) =>
+            {
+                int c = rank[a].CompareTo(rank[b]);
+                return c != 0 ? c : string.Compare(Path.GetFileName(a), Path.GetFileName(b), StringComparison.CurrentCultureIgnoreCase);
+            });
+        }
+
+        static int Rank(string path, List<string> order, string blob)
+        {
+            if (order != null && order.Count > 0)
+            {
+                string file = Path.GetFileName(path), bare = Path.GetFileNameWithoutExtension(path);
+                int i = order.FindIndex(n => n.Equals(bare, StringComparison.OrdinalIgnoreCase) || n.Equals(file, StringComparison.OrdinalIgnoreCase));
+                if (i < 0)
+                {
+                    string disp = Shell.DisplayName(path);
+                    if (!string.IsNullOrEmpty(disp)) i = order.FindIndex(n => n.Equals(disp, StringComparison.OrdinalIgnoreCase));
+                }
+                return i < 0 ? int.MaxValue : i;
+            }
+            if (!string.IsNullOrEmpty(blob))
+            {
+                int i = blob.IndexOf(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase);
+                if (i >= 0) return i;
+            }
+            return int.MaxValue;
         }
 
         public static DockItem MakeItem(Store store, string f)

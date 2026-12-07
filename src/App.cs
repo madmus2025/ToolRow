@@ -135,11 +135,11 @@ namespace QuickDock
 
         string FirstRunImport()
         {
-            string blob;
-            string folder = ToolbarImport.DetectFolder(out blob);
+            List<string> order;
+            string folder = ToolbarImport.DetectFolder(out order);
             if (folder == null)
                 return "Willkommen! Zieh Programme, Ordner oder Links einfach auf die Leiste. Rechtsklick = alle Funktionen.";
-            var items = ToolbarImport.ImportFolder(Store, folder, blob, true);
+            var items = ToolbarImport.ImportFolder(Store, folder, order, true);
             if (items.Count == 0) return null;
             Store.Items.AddRange(items);
             Screen scr = Screen.PrimaryScreen;
@@ -590,8 +590,8 @@ namespace QuickDock
 
         void ImportFolderDialog()
         {
-            string blob;
-            string detected = ToolbarImport.DetectFolder(out blob);
+            List<string> order;
+            string detected = ToolbarImport.DetectFolder(out order);
             using (var d = new FolderBrowserDialog { Description = "Ordner mit Verknüpfungen importieren (z. B. eine alte Taskleisten-Symbolleiste)", ShowNewFolderButton = false })
             {
                 if (detected != null) d.SelectedPath = detected;
@@ -599,7 +599,8 @@ namespace QuickDock
                 var r = MessageBox.Show("Als eigene Gruppe importieren?\n\nJa = als Gruppe „" + Path.GetFileName(d.SelectedPath) + "“\nNein = einzeln ans Ende der Leiste",
                     "Ordner importieren", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel) return;
-                var items = ToolbarImport.ImportFolder(Store, d.SelectedPath, blob, r == DialogResult.No);
+                // null: the importer looks up the toolbar order for whichever folder was picked
+                var items = ToolbarImport.ImportFolder(Store, d.SelectedPath, null, r == DialogResult.No);
                 if (items.Count == 0) { Notify("Keine Verknüpfungen gefunden.", ToolTipIcon.Info); return; }
                 if (r == DialogResult.Yes)
                 {

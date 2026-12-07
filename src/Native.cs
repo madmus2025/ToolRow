@@ -409,4 +409,79 @@ namespace QuickDock
             SHFileOperation(ref op);
         }
     }
+
+    /// <summary>
+    /// Reads the folder toolbars of the Windows 10 taskbar (e.g. "Tools") with their buttons in the
+    /// order the taskbar shows them, through the accessibility interface (MSAA) of the toolbar window.
+    /// Returns nothing on Windows 11 or when no toolbar is shown.
+    /// </summary>
+    internal static class TaskbarToolbars
+    {
+        public class Bar
+        {
+            public string Title;
+            public List<string> Names = new List<string>();
+        }
+
+        delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder s, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder s, int n);
+        [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+        [DllImport("oleacc.dll")]
+        static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint objectId, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object acc);
+
+        const uint OBJID_CLIENT = 0xFFFFFFFC;
+        static Guid IID_IAccessible = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+
+        static string ClassOf(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, s.Capacity); return s.ToString(); }
+        static string TextOf(IntPtr h) { var s = new StringBuilder(256); GetWindowText(h, s, s.Capacity); return s.ToString(); }
+
+        static bool InNotificationArea(IntPtr h, IntPtr tray)
+        {
+            for (IntPtr p = GetParent(h); p != IntPtr.Zero && p != tray; p = GetParent(p))
+                if (ClassOf(p) == "TrayNotifyWnd") return true;
+            return false;
+        }
+
+        public static List<Bar> Read()
+        {
+            var bars = new List<Bar>();
+            try
+            {
+                IntPtr tray = FindWindow("Shell_TrayWnd", null);
+                if (tray == IntPtr.Zero) return bars;
+                var toolbars = new List<IntPtr>();
+                EnumChildWindows(tray, (h, l) =>
+                {
+                    if (ClassOf(h) == "ToolbarWindow32" && !InNotificationArea(h, tray)) toolbars.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+                foreach (var h in toolbars)
+                {
+                    object o;
+                    if (AccessibleObjectFromWindow(h, OBJID_CLIENT, ref IID_IAccessible, out o) != 0 || o == null) continue;
+                    try
+                    {
+                        var acc = o as Accessibility.IAccessible;
+                        if (acc == null) continue;
+                        var bar = new Bar { Title = TextOf(h) };
+                        int n = acc.accChildCount;
+                        for (int i = 1; i <= n; i++)
+                        {
+                            string name = null;
+                            try { name = acc.get_accName(i); } catch { }
+                            if (!string.IsNullOrEmpty(name)) bar.Names.Add(name);
+                        }
+                        if (bar.Names.Count > 0) bars.Add(bar);
+                    }
+                    catch { }
+                    finally { Marshal.ReleaseComObject(o); }
+                }
+            }
+            catch { }
+            return bars;
+        }
+    }
 }

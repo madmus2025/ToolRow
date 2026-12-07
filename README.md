@@ -7,8 +7,9 @@ automatisch darüber, genau wie bei einer echten Taskleiste.
 Läuft unter Windows 10 und 11 ohne Installation. Es braucht nur das .NET Framework 4.8, das bei Windows dabei ist.
 
 Starten: `QuickDock.exe` doppelklicken. Beim allerersten Start sucht QuickDock den Ordner der bisherigen
-Symbolleiste (z. B. `Desktop\Tools`) und übernimmt die Verknüpfungen daraus. Die Reihenfolge lässt sich
-danach per Drag & Drop anpassen. Findet sich keine Symbolleiste, startet die Leiste leer.
+Symbolleiste (z. B. `Desktop\Tools`) und übernimmt die Verknüpfungen in derselben Reihenfolge. Deshalb
+die alte Symbolleiste erst ausblenden, wenn QuickDock einmal gestartet wurde. Findet sich keine Symbolleiste,
+startet die Leiste leer. Später geht das auch über Rechtsklick → Weitere → Ordner importieren.
 
 ## Bedienen
 
