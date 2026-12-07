@@ -18,10 +18,11 @@ maximierte Fenster bleiben also frei. Optisch passt sie mit Glaseffekt zu Window
 
 Die Leiste sitzt, wo sie passt: **unten, oben, links oder rechts** auf jedem Bildschirm, oder sie **schwebt** frei.
 Links und rechts wird sie zur senkrechten Spalte. Passen nicht alle Icons in eine Reihe, bekommt die Leiste eine zweite.
+Die Icons sitzen am Anfang, in der Mitte oder am Ende der Leiste: links, mittig oder rechts, bei einer senkrechten Leiste oben, in der Mitte oder unten.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/pos-top.png" alt="ToolRow oben am Bildschirm"><br><sub>Oben, dunkel</sub></td>
+    <td><img src="docs/screenshots/pos-top.png" alt="ToolRow oben am Bildschirm"><br><sub>Oben, mittig, dunkel</sub></td>
     <td><img src="docs/screenshots/pos-left.png" alt="ToolRow als senkrechte Leiste links"><br><sub>Links, senkrecht</sub></td>
   </tr>
   <tr>
@@ -86,7 +87,7 @@ zum Beispiel alle Werkzeuge für ein Projekt. Zieht man etwas auf eine Gruppe un
 
 Rechtsklick → *Einstellungen …*
 
-Sprache, Position, Bildschirm, Symbolgröße (16 bis 48 px), hell oder dunkel (oder wie Windows), Glaseffekt,
+Sprache, Position, Ausrichtung der Icons, Bildschirm, Symbolgröße (16 bis 48 px), hell oder dunkel (oder wie Windows), Glaseffekt,
 Tastenkürzel der Suche, ob die Suche alle installierten Apps zeigt, Sperre, Start mit Windows und der Datenordner.
 Die Sprache steht auf *Automatisch* und folgt der Anzeigesprache von Windows.
 

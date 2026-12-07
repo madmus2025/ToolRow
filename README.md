@@ -18,10 +18,11 @@ so maximized windows stay clear of it, and it fits in with the glass look of Win
 
 Put the bar where it suits you: **bottom, top, left or right** of any monitor, or let it **float** freely.
 On the left and right it becomes a vertical column. If the icons don't fit in one row, the bar adds a second one.
+The icons sit at the start, in the center or at the end of the bar: left, center or right, and on a vertical bar top, middle or bottom.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/pos-top.png" alt="ToolRow at the top of the screen"><br><sub>Top, dark</sub></td>
+    <td><img src="docs/screenshots/pos-top.png" alt="ToolRow at the top of the screen"><br><sub>Top, centered, dark</sub></td>
     <td><img src="docs/screenshots/pos-left.png" alt="ToolRow as a vertical bar on the left"><br><sub>Left, vertical</sub></td>
   </tr>
   <tr>
@@ -88,7 +89,7 @@ Right-click → *Settings …*
 
 ![The settings window](docs/screenshots/settings.png)
 
-Language, position, screen, icon size (16 to 48 px), light or dark (or following Windows), glass effect,
+Language, position, icon alignment, screen, icon size (16 to 48 px), light or dark (or following Windows), glass effect,
 the search hotkey, whether the search includes all installed apps, lock, start with Windows and the data folder.
 The language starts on *Automatic* and follows the Windows display language.
 

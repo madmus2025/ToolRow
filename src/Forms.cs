@@ -58,6 +58,8 @@ namespace ToolRow
             string e = app.Settings.Edge;
             Panel.Vertical = e == "left" || e == "right";
             Panel.GripSize = Floating ? app.S(12) : 0;
+            Panel.Align = app.Settings.Align;
+            Panel.DoLayout();           // the alignment alone does not change the size, so no resize would lay it out
             Native.SetAccent(Handle, app.GlassActive ? 4 : 0, app.Theme.GlassTint);
             Native.SetCorners(Handle, Floating ? 2 : 1);
             lastRequest = Rectangle.Empty;

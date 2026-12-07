@@ -37,10 +37,11 @@ namespace ToolRow
         public AppSettings()
         {
             Edge = "bottom"; IconSize = 16; Theme = "auto"; Glass = true; Hotkey = "Ctrl+Alt+Space";
-            SearchApps = true; FloatX = int.MinValue; FloatY = int.MinValue; Visible = true; Language = "auto";
+            SearchApps = true; FloatX = int.MinValue; FloatY = int.MinValue; Visible = true; Language = "auto"; Align = "start";
         }
         public string Language { get; set; }     // auto | de | en
         public string Edge { get; set; }          // bottom | top | left | right | float
+        public string Align { get; set; }         // start | center | end: icons left/top, centered, right/bottom
         public string ScreenName { get; set; }    // device name, empty = primary
         public int IconSize { get; set; }
         public string Theme { get; set; }         // auto | dark | light

@@ -167,6 +167,13 @@ namespace ToolRow
                     : new[] { "Unten (über der Taskleiste)", "Oben", "Links", "Rechts", "Frei schwebend (verschiebbar)" };
             }
         }
+        static readonly string[] AlignKeys = { "start", "center", "end" };
+        static string[] AlignNames(bool vertical)
+        {
+            if (vertical) return L.En ? new[] { "Top", "Middle", "Bottom" } : new[] { "Oben", "Mitte", "Unten" };
+            return L.En ? new[] { "Left", "Center", "Right" } : new[] { "Links", "Mitte", "Rechts" };
+        }
+        static bool IsVertical(int edgeIndex) { return edgeIndex == 2 || edgeIndex == 3; }
         static readonly int[] Sizes = { 16, 20, 24, 32, 40, 48 };
         static readonly string[] ThemeKeys = { "auto", "dark", "light" };
         static string[] ThemeNames
@@ -174,7 +181,7 @@ namespace ToolRow
             get { return L.En ? new[] { "Like the Windows taskbar", "Dark", "Light" } : new[] { "Wie die Windows-Taskleiste", "Dunkel", "Hell" }; }
         }
 
-        readonly ComboBox cbLang, cbEdge, cbScreen, cbSize, cbTheme, cbHotkey;
+        readonly ComboBox cbLang, cbEdge, cbAlign, cbScreen, cbSize, cbTheme, cbHotkey;
         readonly CheckBox chkGlass, chkApps, chkAutostart, chkLocked;
         readonly TextBox tbData;
         readonly Screen[] screens;
@@ -189,6 +196,17 @@ namespace ToolRow
 
             cbEdge = Combo(EdgeNames, Math.Max(0, Array.IndexOf(EdgeKeys, s.Edge)));
             Row("Position:", cbEdge);
+
+            // the words follow the position: left/center/right along a horizontal bar, top/middle/bottom along a vertical one
+            cbAlign = Combo(AlignNames(IsVertical(cbEdge.SelectedIndex)), Math.Max(0, Array.IndexOf(AlignKeys, s.Align ?? "start")));
+            Row(L.T("Icons ausrichten:", "Icon alignment:"), cbAlign);
+            cbEdge.SelectedIndexChanged += delegate
+            {
+                int keep = cbAlign.SelectedIndex;
+                cbAlign.Items.Clear();
+                cbAlign.Items.AddRange(AlignNames(IsVertical(cbEdge.SelectedIndex)));
+                cbAlign.SelectedIndex = Math.Max(0, keep);
+            };
 
             screens = Screen.AllScreens;
             var names = new string[screens.Length];
@@ -259,6 +277,7 @@ namespace ToolRow
         {
             s.Language = L.Keys[Math.Max(0, cbLang.SelectedIndex)];
             s.Edge = EdgeKeys[Math.Max(0, cbEdge.SelectedIndex)];
+            s.Align = AlignKeys[Math.Max(0, cbAlign.SelectedIndex)];
             int si = cbScreen.SelectedIndex;
             s.ScreenName = si >= 0 && si < screens.Length && !screens[si].Primary ? screens[si].DeviceName : null;
             s.IconSize = Sizes[Math.Max(0, cbSize.SelectedIndex)];

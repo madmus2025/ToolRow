@@ -34,6 +34,8 @@ namespace ToolRow
         public bool ListMode;
         public bool Vertical;
         public int GripSize;
+        /// <summary>Where the icons sit along the bar: "start" (left/top), "center" or "end" (right/bottom).</summary>
+        public string Align;
         public bool IsDragging { get { return dragging; } }
 
         readonly List<Cell> cells = new List<Cell>();
@@ -83,16 +85,32 @@ namespace ToolRow
             var rects = new List<Rectangle>();
             int cell = CellSize, sepW = Math.Max(app.S(8), cell / 3), m = EdgeGap, start = m + GripSize;
             int x = start, line = 0, max = start;
+            var lineOf = new List<int>();
+            var lineEnd = new List<int>();
             foreach (var it in items)
             {
                 int w = it.IsSep ? sepW : cell;
-                if (x + w > avail - m && x > start) { line++; x = start; }
+                if (x + w > avail - m && x > start) { lineEnd.Add(x); line++; x = start; }
                 rects.Add(Vertical ? new Rectangle(m + line * cell, x, cell, w) : new Rectangle(x, m + line * cell, w, cell));
+                lineOf.Add(line);
                 x += w;
                 if (x > max) max = x;
             }
+            lineEnd.Add(x);
             lines = line + 1;
             used = max + m;
+            // centered or at the end: each line on its own, so a wrapped last line lines up too
+            bool center = Align == "center", end = Align == "end";
+            if (center || end)
+                for (int i = 0; i < rects.Count; i++)
+                {
+                    int free = avail - m - lineEnd[lineOf[i]];
+                    if (free <= 0) continue;
+                    int d = center ? free / 2 : free;
+                    var r = rects[i];
+                    if (Vertical) r.Y += d; else r.X += d;
+                    rects[i] = r;
+                }
             return rects;
         }
 

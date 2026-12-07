@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -75,10 +75,10 @@ namespace ToolRow
                 DragAndDrop();
                 GroupPopupShot();
                 SearchShot();
-                Position("top", true, "pos-top.png");
-                Position("left", true, "pos-left.png");
-                Position("right", false, "pos-right.png");
-                Position("float", false, "pos-float.png");
+                Position("top", "center", true, "pos-top.png");
+                Position("left", "start", true, "pos-left.png");
+                Position("right", "start", false, "pos-right.png");
+                Position("float", "start", false, "pos-float.png");
                 MultiMonitor();
                 SettingsShot();
                 Console.WriteLine("OK: " + outDir);
@@ -244,10 +244,11 @@ namespace ToolRow
             d.Dispose();
         }
 
-        static void Position(string edge, bool dark, string file)
+        static void Position(string edge, string align, bool dark, string file)
         {
             SetTheme(dark);
             app.Settings.Edge = edge;
+            curAlign = align;
             var d = NewDesk(dark, edge == "float" ? 2 : edge == "right" ? 1 : 0, true);
             int hover = edge == "left" ? IndexOf("Mail") : -1;
             Rectangle bar;
@@ -255,8 +256,11 @@ namespace ToolRow
             if (hover >= 0) DrawHint(d, ItemPanel.HoverText(app.Store.Items[hover]), Offset(p.CellBounds(hover), bar.Location), "right");
             using (var half = Scaled(d.Canvas, 0.5f)) Save(half, file);
             app.Settings.Edge = "bottom";
+            curAlign = "start";
             d.Dispose();
         }
+
+        static string curAlign = "start";   // the alignment DrawDock gives the bar
 
         static void MultiMonitor()
         {
@@ -599,6 +603,7 @@ namespace ToolRow
             bool vertical = edge == "left" || edge == "right";
             p.Vertical = vertical;
             p.GripSize = edge == "float" ? S(12) : 0;
+            p.Align = curAlign;
             Rectangle wa = d.Work;
             if (edge == "float")
             {
