@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
-namespace QuickDock
+namespace ToolRow
 {
     public enum DropMode { None, Insert, Into, OpenWith, CopyTo, MakeGroup }
 
@@ -128,7 +128,7 @@ namespace QuickDock
                     cells.Add(new Cell { Item = it, R = new Rectangle(x, y, w, h) });
                     y += h;
                 }
-                Size ts = TextRenderer.MeasureText("Alle starten ▸", app.UiFont);
+                Size ts = TextRenderer.MeasureText(RunAllText, app.UiFont);
                 runAllRect = new Rectangle(Width - ts.Width - app.S(20), app.S(7), ts.Width + app.S(12), HeaderH - app.S(14));
             }
             else
@@ -167,6 +167,24 @@ namespace QuickDock
             try { Native.BlitArgb(hdc, frame); }
             finally { e.Graphics.ReleaseHdc(hdc); }
         }
+
+        /// <summary>
+        /// Renders the panel exactly like OnPaint, optionally with a hovered cell and an insert marker.
+        /// Used by tools/Screenshots.cs to make the README pictures from the real drawing code.
+        /// </summary>
+        internal Bitmap RenderFrame(int hoverIndex, int insertIndex)
+        {
+            DoLayout();
+            hover = hoverIndex;
+            if (insertIndex >= 0) { dropMode = DropMode.Insert; dropIndex = insertIndex; }
+            var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+            bmp.SetResolution(96f * app.ScaleF, 96f * app.ScaleF);
+            using (var g = Graphics.FromImage(bmp)) Render(g);
+            hover = -1; dropMode = DropMode.None; dropIndex = -1;
+            return bmp;
+        }
+
+        internal Rectangle CellBounds(int index) { return index >= 0 && index < cells.Count ? cells[index].R : Rectangle.Empty; }
 
         void Render(Graphics g)
         {
@@ -281,9 +299,11 @@ namespace QuickDock
             }
         }
 
+        static string RunAllText { get { return L.T("Alle starten ▸", "Launch all ▸"); } }
+
         void DrawHeader(Graphics g, Theme th)
         {
-            string name = Group == null ? "" : (Group.Name ?? "Gruppe");
+            string name = Group == null ? "" : (Group.Name ?? L.T("Gruppe", "Group"));
             var nameRect = new RectangleF(app.S(14), 0, Math.Max(10, runAllRect.Left - app.S(18)), HeaderH);
             using (var b = new SolidBrush(th.Text))
             using (var sf = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
@@ -291,13 +311,15 @@ namespace QuickDock
             if (runAllHover) Theme.FillRound(g, runAllRect, th.Hover, app.S(4));
             using (var ab = new SolidBrush(th.AccentText))
             using (var sf2 = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString("Alle starten ▸", app.UiFont, ab, runAllRect, sf2);
+                g.DrawString(RunAllText, app.UiFont, ab, runAllRect, sf2);
             using (var pen = new Pen(th.Border)) g.DrawLine(pen, app.S(10), HeaderH, Width - app.S(10), HeaderH);
         }
 
         void DrawEmpty(Graphics g, Theme th)
         {
-            string s = ListMode ? "Leer – Dateien hierher ziehen" : "Programme, Ordner oder Links hierher ziehen  ·  Rechtsklick = Menü";
+            string s = ListMode
+                ? L.T("Leer – Dateien hierher ziehen", "Empty – drag files here")
+                : L.T("Programme, Ordner oder Links hierher ziehen  ·  Rechtsklick = Menü", "Drag programs, folders or links here  ·  Right-click = menu");
             RectangleF r = ListMode
                 ? new RectangleF(app.S(14), HeaderH + app.S(4), Width - app.S(28), RowH)
                 : new RectangleF(GripSize + app.S(10), 0, Width - GripSize - app.S(16), Height);
@@ -446,10 +468,14 @@ namespace QuickDock
             if (hover < 0 || hover >= cells.Count || dragging) return;
             var it = cells[hover].Item;
             if (it.IsSep) { app.Hint.HideHint(); return; }
-            string text = it.IsGroup
-                ? (it.Name ?? "Gruppe") + "  ·  " + (it.Children == null ? 0 : it.Children.Count) + " Elemente"
-                : (it.Name ?? "");
-            app.Hint.ShowAt(text, RectangleToScreen(cells[hover].R), null);
+            app.Hint.ShowAt(HoverText(it), RectangleToScreen(cells[hover].R), null);
+        }
+
+        internal static string HoverText(DockItem it)
+        {
+            if (!it.IsGroup) return it.Name ?? "";
+            int n = it.Children == null ? 0 : it.Children.Count;
+            return (it.Name ?? L.T("Gruppe", "Group")) + "  ·  " + n + L.T(" Elemente", n == 1 ? " item" : " items");
         }
 
         // ------------------------------------------------------------------ drag & drop
@@ -650,18 +676,23 @@ namespace QuickDock
             return DragDropEffects.None;
         }
 
+        internal static string AddHint(DockItem group)
+        {
+            return group != null ? L.T("Zu " + L.Q(group.Name) + " hinzufügen", "Add to " + L.Q(group.Name)) : L.T("Zur Leiste hinzufügen", "Add to the bar");
+        }
+
         void UpdateDropHint(DropMode mode, int target, bool internalDrag, Point pt)
         {
             string text = null;
             DockItem t = target >= 0 && target < cells.Count ? cells[target].Item : null;
             switch (mode)
             {
-                case DropMode.Into: text = "In Gruppe „" + t.Name + "“ legen"; break;
-                case DropMode.OpenWith: text = "Öffnen mit " + t.Name; break;
-                case DropMode.CopyTo: text = "Kopieren nach " + t.Name; break;
-                case DropMode.MakeGroup: text = "Gruppe bilden mit " + t.Name; break;
+                case DropMode.Into: text = L.T("In Gruppe " + L.Q(t.Name) + " legen", "Put into group " + L.Q(t.Name)); break;
+                case DropMode.OpenWith: text = L.T("Öffnen mit ", "Open with ") + t.Name; break;
+                case DropMode.CopyTo: text = L.T("Kopieren nach ", "Copy to ") + t.Name; break;
+                case DropMode.MakeGroup: text = L.T("Gruppe bilden mit ", "Make a group with ") + t.Name; break;
                 case DropMode.Insert:
-                    if (!internalDrag) text = Group != null ? "Zu „" + Group.Name + "“ hinzufügen" : "Zur Leiste hinzufügen";
+                    if (!internalDrag) text = AddHint(Group);
                     break;
             }
             if (text == null)

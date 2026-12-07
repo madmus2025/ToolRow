@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace QuickDock
+namespace ToolRow
 {
     public class DialogBase : Form
     {
@@ -57,7 +57,7 @@ namespace QuickDock
         protected void Buttons()
         {
             var fp = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, app.S(12), 0, 0) };
-            cancelButton = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(app.S(90), 0) };
+            cancelButton = new Button { Text = L.T("Abbrechen", "Cancel"), DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(app.S(90), 0) };
             okButton = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = new Size(app.S(90), 0) };
             fp.Controls.Add(cancelButton);
             fp.Controls.Add(okButton);
@@ -105,7 +105,7 @@ namespace QuickDock
         readonly CheckBox chkAdmin;
         readonly string originalFull;
 
-        public EditForm(App app, DockItem it) : base(app, "Verknüpfung bearbeiten")
+        public EditForm(App app, DockItem it) : base(app, L.T("Verknüpfung bearbeiten", "Edit shortcut"))
         {
             originalFull = app.FullPath(it);
             tbName = new TextBox { Text = it.Name ?? "", Width = app.S(380) };
@@ -115,23 +115,28 @@ namespace QuickDock
             var browse = new Button { Text = "…", Width = app.S(34), Height = tbPath.Height + 2, Margin = new Padding(app.S(4), 0, 0, 0) };
             browse.Click += delegate
             {
-                using (var d = new OpenFileDialog { DereferenceLinks = false, Title = "Ziel auswählen", Filter = "Alle Dateien|*.*" })
+                using (var d = new OpenFileDialog { DereferenceLinks = false, Title = L.T("Ziel auswählen", "Choose target"), Filter = L.T("Alle Dateien", "All files") + "|*.*" })
                     if (d.ShowDialog(this) == DialogResult.OK) tbPath.Text = d.FileName;
             };
             var fp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
             fp.Controls.Add(tbPath); fp.Controls.Add(browse);
-            Row("Ziel:", fp);
+            Row(L.T("Ziel:", "Target:"), fp);
 
             tbArgs = new TextBox { Text = it.Args ?? "", Width = app.S(380) };
-            Row("Argumente:", tbArgs);
+            Row(L.T("Argumente:", "Arguments:"), tbArgs);
             tbDir = new TextBox { Text = it.WorkDir ?? "", Width = app.S(380) };
-            Row("Ausführen in:", tbDir);
-            chkAdmin = new CheckBox { Text = "Immer als Administrator ausführen", AutoSize = true, Checked = it.Admin };
+            Row(L.T("Ausführen in:", "Start in:"), tbDir);
+            chkAdmin = new CheckBox { Text = L.T("Immer als Administrator ausführen", "Always run as administrator"), AutoSize = true, Checked = it.Admin };
             Row("", chkAdmin);
 
             if (originalFull != null && originalFull.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
             {
-                var props = new LinkLabel { Text = "Windows-Eigenschaften der Verknüpfung öffnen (Symbol, Ziel, Tastenkürzel …)", AutoSize = true };
+                var props = new LinkLabel
+                {
+                    Text = L.T("Windows-Eigenschaften der Verknüpfung öffnen (Symbol, Ziel, Tastenkürzel …)",
+                               "Open the Windows properties of the shortcut (icon, target, shortcut key …)"),
+                    AutoSize = true
+                };
                 string p = originalFull;
                 props.LinkClicked += delegate { Shell.ShowProperties(p); };
                 Row("", props);
@@ -153,20 +158,35 @@ namespace QuickDock
     public class SettingsForm : DialogBase
     {
         static readonly string[] EdgeKeys = { "bottom", "top", "left", "right", "float" };
-        static readonly string[] EdgeNames = { "Unten (über der Taskleiste)", "Oben", "Links", "Rechts", "Frei schwebend (verschiebbar)" };
+        static string[] EdgeNames
+        {
+            get
+            {
+                return L.En
+                    ? new[] { "Bottom (above the taskbar)", "Top", "Left", "Right", "Floating (movable)" }
+                    : new[] { "Unten (über der Taskleiste)", "Oben", "Links", "Rechts", "Frei schwebend (verschiebbar)" };
+            }
+        }
         static readonly int[] Sizes = { 16, 20, 24, 32, 40, 48 };
         static readonly string[] ThemeKeys = { "auto", "dark", "light" };
-        static readonly string[] ThemeNames = { "Wie die Windows-Taskleiste", "Dunkel", "Hell" };
+        static string[] ThemeNames
+        {
+            get { return L.En ? new[] { "Like the Windows taskbar", "Dark", "Light" } : new[] { "Wie die Windows-Taskleiste", "Dunkel", "Hell" }; }
+        }
 
-        readonly ComboBox cbEdge, cbScreen, cbSize, cbTheme, cbHotkey;
+        readonly ComboBox cbLang, cbEdge, cbScreen, cbSize, cbTheme, cbHotkey;
         readonly CheckBox chkGlass, chkApps, chkAutostart, chkLocked;
         readonly TextBox tbData;
         readonly Screen[] screens;
         public string NewDataDir;
 
-        public SettingsForm(App app) : base(app, "QuickDock – Einstellungen")
+        public SettingsForm(App app) : base(app, L.T("ToolRow – Einstellungen", "ToolRow – Settings"))
         {
             var s = app.Settings;
+            // always bilingual, so it can be found whatever language is set
+            cbLang = Combo(L.Names, Math.Max(0, Array.IndexOf(L.Keys, s.Language ?? "auto")));
+            Row("Sprache / Language:", cbLang);
+
             cbEdge = Combo(EdgeNames, Math.Max(0, Array.IndexOf(EdgeKeys, s.Edge)));
             Row("Position:", cbEdge);
 
@@ -175,46 +195,53 @@ namespace QuickDock
             int selScreen = 0;
             for (int i = 0; i < screens.Length; i++)
             {
-                names[i] = "Bildschirm " + (i + 1) + (screens[i].Primary ? " (Hauptbildschirm)" : "") + " – " + screens[i].Bounds.Width + " × " + screens[i].Bounds.Height;
+                names[i] = L.T("Bildschirm ", "Screen ") + (i + 1) + (screens[i].Primary ? L.T(" (Hauptbildschirm)", " (main screen)") : "")
+                         + " – " + screens[i].Bounds.Width + " × " + screens[i].Bounds.Height;
                 if (screens[i].DeviceName == s.ScreenName || (string.IsNullOrEmpty(s.ScreenName) && screens[i].Primary)) selScreen = i;
             }
             cbScreen = Combo(names, selScreen);
-            Row("Bildschirm:", cbScreen);
+            Row(L.T("Bildschirm:", "Screen:"), cbScreen);
 
             var sizeNames = new string[Sizes.Length];
-            for (int i = 0; i < Sizes.Length; i++) sizeNames[i] = Sizes[i] + " px" + (Sizes[i] == 16 ? " (wie die alte Symbolleiste)" : "");
+            for (int i = 0; i < Sizes.Length; i++)
+                sizeNames[i] = Sizes[i] + " px" + (Sizes[i] == 16 ? L.T(" (wie die alte Symbolleiste)", " (like the old toolbar)") : "");
             cbSize = Combo(sizeNames, Math.Max(0, Array.IndexOf(Sizes, s.IconSize)));
-            Row("Symbolgröße:", cbSize);
+            Row(L.T("Symbolgröße:", "Icon size:"), cbSize);
 
             cbTheme = Combo(ThemeNames, Math.Max(0, Array.IndexOf(ThemeKeys, s.Theme)));
-            Row("Farbschema:", cbTheme);
-            chkGlass = new CheckBox { Text = "Glaseffekt (durchscheinend wie die Taskleiste)", AutoSize = true, Checked = s.Glass };
+            Row(L.T("Farbschema:", "Color scheme:"), cbTheme);
+            chkGlass = new CheckBox { Text = L.T("Glaseffekt (durchscheinend wie die Taskleiste)", "Glass effect (translucent like the taskbar)"), AutoSize = true, Checked = s.Glass };
             Row("", chkGlass);
 
             cbHotkey = Combo(App.HotkeyNames, Math.Max(0, Array.IndexOf(App.HotkeyKeys, s.Hotkey ?? "")));
-            Row("Such-Hotkey:", cbHotkey);
-            chkApps = new CheckBox { Text = "Alle installierten Apps in der Suche anzeigen", AutoSize = true, Checked = s.SearchApps };
+            Row(L.T("Such-Hotkey:", "Search hotkey:"), cbHotkey);
+            chkApps = new CheckBox { Text = L.T("Alle installierten Apps in der Suche anzeigen", "Show all installed apps in the search"), AutoSize = true, Checked = s.SearchApps };
             Row("", chkApps);
 
-            chkLocked = new CheckBox { Text = "Leiste sperren (kein versehentliches Verschieben)", AutoSize = true, Checked = s.Locked };
+            chkLocked = new CheckBox { Text = L.T("Leiste sperren (kein versehentliches Verschieben)", "Lock the bar (no accidental moving)"), AutoSize = true, Checked = s.Locked };
             Row("", chkLocked);
-            chkAutostart = new CheckBox { Text = "Mit Windows starten", AutoSize = true, Checked = App.AutostartEnabled };
+            chkAutostart = new CheckBox { Text = L.T("Mit Windows starten", "Start with Windows"), AutoSize = true, Checked = App.AutostartEnabled };
             Row("", chkAutostart);
 
             tbData = new TextBox { ReadOnly = true, Width = app.S(300), Text = app.Store.DataDir };
-            var btn = new Button { Text = "Ändern …", AutoSize = true, Margin = new Padding(app.S(4), 0, 0, 0) };
+            var btn = new Button { Text = L.T("Ändern …", "Change …"), AutoSize = true, Margin = new Padding(app.S(4), 0, 0, 0) };
             btn.Click += delegate
             {
-                using (var d = new FolderBrowserDialog { Description = "Ordner für die Leiste wählen (z. B. ein Sync-Ordner)", SelectedPath = tbData.Text, ShowNewFolderButton = true })
+                using (var d = new FolderBrowserDialog
+                {
+                    Description = L.T("Ordner für die Leiste wählen (z. B. ein Sync-Ordner)", "Choose a folder for the bar (e.g. a synced folder)"),
+                    SelectedPath = tbData.Text, ShowNewFolderButton = true
+                })
                     if (d.ShowDialog(this) == DialogResult.OK) { NewDataDir = d.SelectedPath; tbData.Text = d.SelectedPath; }
             };
             var fp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
             fp.Controls.Add(tbData); fp.Controls.Add(btn);
-            Row("Datenordner:", fp);
+            Row(L.T("Datenordner:", "Data folder:"), fp);
             var hint = new Label
             {
                 AutoSize = true, MaximumSize = new Size(app.S(460), 0), ForeColor = SystemColors.GrayText,
-                Text = "Tipp: Liegt der Datenordner in einem synchronisierten Ordner (GoodSync, OneDrive …), hast du auf allen PCs dieselbe Leiste. Position, Größe und Farben bleiben pro PC getrennt."
+                Text = L.T("Tipp: Liegt der Datenordner in einem synchronisierten Ordner (OneDrive, Dropbox …), hast du auf allen PCs dieselbe Leiste. Position, Größe und Farben bleiben pro PC getrennt.",
+                           "Tip: put the data folder in a synced folder (OneDrive, Dropbox …) and every PC gets the same bar. Position, size and colors stay separate per PC.")
             };
             Row("", hint);
             Buttons();
@@ -230,6 +257,7 @@ namespace QuickDock
 
         public void ApplyTo(AppSettings s, out bool autostart)
         {
+            s.Language = L.Keys[Math.Max(0, cbLang.SelectedIndex)];
             s.Edge = EdgeKeys[Math.Max(0, cbEdge.SelectedIndex)];
             int si = cbScreen.SelectedIndex;
             s.ScreenName = si >= 0 && si < screens.Length && !screens[si].Primary ? screens[si].DeviceName : null;

@@ -10,14 +10,22 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 
-namespace QuickDock
+namespace ToolRow
 {
     /// <summary>Central controller: owns the data, the bar, menus, search and all actions.</summary>
     public class App
     {
-        public const string DragFormat = "QuickDock.Item";
+        public const string DragFormat = "ToolRow.Item";
         public static readonly string[] HotkeyKeys = { "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+S", "Win+Alt+Space", "" };
-        public static readonly string[] HotkeyNames = { "Strg+Alt+Leertaste", "Strg+Umschalt+Leertaste", "Alt+Leertaste", "Strg+Alt+S", "Win+Alt+Leertaste", "Kein Hotkey" };
+        public static string[] HotkeyNames
+        {
+            get
+            {
+                return L.En
+                    ? new[] { "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+S", "Win+Alt+Space", "No hotkey" }
+                    : new[] { "Strg+Alt+Leertaste", "Strg+Umschalt+Leertaste", "Alt+Leertaste", "Strg+Alt+S", "Win+Alt+Leertaste", "Kein Hotkey" };
+            }
+        }
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         public static App Current;
@@ -64,6 +72,7 @@ namespace QuickDock
 
             Store = new Store();
             Store.LoadSettings();
+            L.Apply(Settings.Language);
             string firstRunMsg = null;
             if (Store.ItemsExist)
             {
@@ -72,7 +81,8 @@ namespace QuickDock
                 {
                     try { File.Copy(Store.ItemsPath, Store.ItemsPath + ".defekt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); } catch { }
                     Store.Items = new List<DockItem>();
-                    firstRunMsg = "items.json konnte nicht gelesen werden (" + ex.Message + "). Eine Kopie wurde gesichert.";
+                    firstRunMsg = L.T("items.json konnte nicht gelesen werden (", "items.json could not be read (") + ex.Message
+                        + L.T("). Eine Kopie wurde gesichert.", "). A copy was saved.");
                 }
             }
             else
@@ -126,7 +136,7 @@ namespace QuickDock
         {
             try
             {
-                using (var s = typeof(App).Assembly.GetManifestResourceStream("QuickDock.app.ico"))
+                using (var s = typeof(App).Assembly.GetManifestResourceStream("ToolRow.app.ico"))
                     if (s != null) return new Icon(s, SystemInformation.SmallIconSize);
             }
             catch { }
@@ -138,7 +148,8 @@ namespace QuickDock
             List<string> order;
             string folder = ToolbarImport.DetectFolder(out order);
             if (folder == null)
-                return "Willkommen! Zieh Programme, Ordner oder Links einfach auf die Leiste. Rechtsklick = alle Funktionen.";
+                return L.T("Willkommen! Zieh Programme, Ordner oder Links einfach auf die Leiste. Rechtsklick = alle Funktionen.",
+                           "Welcome! Just drag programs, folders or links onto the bar. Right-click = all functions.");
             var items = ToolbarImport.ImportFolder(Store, folder, order, true);
             if (items.Count == 0) return null;
             Store.Items.AddRange(items);
@@ -148,7 +159,8 @@ namespace QuickDock
                 int cell = S(size) + 2 * S(4);
                 if (items.Count * cell + S(8) <= scr.Bounds.Width || size == 16) { Settings.IconSize = size; break; }
             }
-            return items.Count + " Verknüpfungen aus „" + folder + "“ übernommen.\nRechtsklick auf die Leiste = alle Funktionen · " + HotkeyLabel(Settings.Hotkey) + " = Suche";
+            return L.T(items.Count + " Verknüpfungen aus " + L.Q(folder) + " übernommen.\nRechtsklick auf die Leiste = alle Funktionen · " + HotkeyLabel(Settings.Hotkey) + " = Suche",
+                       items.Count + " shortcuts taken over from " + L.Q(folder) + ".\nRight-click the bar = all functions · " + HotkeyLabel(Settings.Hotkey) + " = search");
         }
 
         void CreateTray()
@@ -161,13 +173,13 @@ namespace QuickDock
                 AddGeneralItems(trayMenu.Items, Store.Items, null, Store.Items.Count);
                 e.Cancel = false;
             };
-            tray = new NotifyIcon { Icon = AppIcon, Text = "QuickDock", ContextMenuStrip = trayMenu, Visible = true };
+            tray = new NotifyIcon { Icon = AppIcon, Text = "ToolRow", ContextMenuStrip = trayMenu, Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowSearch(); };
         }
 
         public void Notify(string text, ToolTipIcon icon)
         {
-            try { tray.ShowBalloonTip(6000, "QuickDock", text, icon); } catch { }
+            try { tray.ShowBalloonTip(6000, "ToolRow", text, icon); } catch { }
         }
 
         void OnIconsUpdated(object s, EventArgs e)
@@ -216,7 +228,7 @@ namespace QuickDock
         {
             savePending = false;
             try { Store.SaveItems(); }
-            catch (Exception ex) { Notify("Speichern fehlgeschlagen: " + ex.Message, ToolTipIcon.Error); }
+            catch (Exception ex) { Notify(L.T("Speichern fehlgeschlagen: ", "Saving failed: ") + ex.Message, ToolTipIcon.Error); }
         }
 
         public void SaveSettings()
@@ -282,6 +294,11 @@ namespace QuickDock
             foreach (var c in group.Children) if (c.IsLink) Launch(c, false);
         }
 
+        static string CannotStart(string name)
+        {
+            return L.T(L.Q(name) + " konnte nicht gestartet werden:\n", L.Q(name) + " could not be started:\n");
+        }
+
         public void StartProcess(ProcessStartInfo psi, string name)
         {
             Native.AllowSetForegroundWindow(-1);
@@ -290,9 +307,9 @@ namespace QuickDock
                 try { using (Process.Start(psi)) { } }
                 catch (Win32Exception ex)
                 {
-                    if (ex.NativeErrorCode != 1223) Post(() => Notify("„" + name + "“ konnte nicht gestartet werden:\n" + ex.Message, ToolTipIcon.Warning));
+                    if (ex.NativeErrorCode != 1223) Post(() => Notify(CannotStart(name) + ex.Message, ToolTipIcon.Warning));
                 }
-                catch (Exception ex) { Post(() => Notify("„" + name + "“ konnte nicht gestartet werden:\n" + ex.Message, ToolTipIcon.Warning)); }
+                catch (Exception ex) { Post(() => Notify(CannotStart(name) + ex.Message, ToolTipIcon.Warning)); }
             });
         }
 
@@ -461,12 +478,18 @@ namespace QuickDock
             Changed();
         }
 
+        string AskGroupName()
+        {
+            string n = L.T("Neue Gruppe", "New group");
+            return InputDialog.Ask(this, n, L.T("Name der Gruppe:", "Group name:"), n);
+        }
+
         public void MakeGroup(DockItem target, DockItem dragged)
         {
             List<DockItem> tl, dl; DockItem tg, dg;
             if (!Store.FindParent(target, out tl, out tg) || tg != null) return;
             if (!Store.FindParent(dragged, out dl, out dg)) return;
-            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            string name = AskGroupName();
             if (string.IsNullOrEmpty(name)) return;
             Store.PushUndo();
             dl.Remove(dragged);
@@ -478,7 +501,7 @@ namespace QuickDock
 
         public void NewGroup(int index)
         {
-            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            string name = AskGroupName();
             if (string.IsNullOrEmpty(name)) return;
             InsertItems(Store.Items, index, new List<DockItem> { new DockItem { Kind = DockItem.KGroup, Name = name, Children = new List<DockItem>() } });
         }
@@ -487,7 +510,7 @@ namespace QuickDock
         {
             List<DockItem> list; DockItem grp;
             if (!Store.FindParent(it, out list, out grp)) return;
-            string name = InputDialog.Ask(this, "Neue Gruppe", "Name der Gruppe:", "Neue Gruppe");
+            string name = AskGroupName();
             if (string.IsNullOrEmpty(name)) return;
             Store.PushUndo();
             int rootIndex = grp == null ? Store.Items.IndexOf(it) : Store.Items.IndexOf(grp) + 1;
@@ -517,12 +540,13 @@ namespace QuickDock
             list.Remove(it);
             if (grp != null && grp.Children.Count == 0) Store.Items.Remove(grp);
             Changed();
-            Notify("„" + it.Name + "“ entfernt. Rückgängig: Rechtsklick auf die Leiste → Rückgängig.", ToolTipIcon.None);
+            Notify(L.T(L.Q(it.Name) + " entfernt. Rückgängig: Rechtsklick auf die Leiste → Rückgängig.",
+                       L.Q(it.Name) + " removed. To undo: right-click the bar → Undo."), ToolTipIcon.None);
         }
 
         public void Rename(DockItem it)
         {
-            string name = InputDialog.Ask(this, "Umbenennen", "Name:", it.Name);
+            string name = InputDialog.Ask(this, L.T("Umbenennen", "Rename"), "Name:", it.Name);
             if (string.IsNullOrEmpty(name) || name == it.Name) return;
             Store.PushUndo();
             it.Name = name;
@@ -544,15 +568,16 @@ namespace QuickDock
 
         void AddSeparator(List<DockItem> list, int index)
         {
-            InsertItems(list, index, new List<DockItem> { new DockItem { Kind = DockItem.KSep, Name = "Trennlinie" } });
+            InsertItems(list, index, new List<DockItem> { new DockItem { Kind = DockItem.KSep, Name = L.T("Trennlinie", "Separator") } });
         }
 
         void AddFilesDialog(List<DockItem> list, int index)
         {
             using (var d = new OpenFileDialog
             {
-                Multiselect = true, DereferenceLinks = false, Title = "Programme oder Dateien hinzufügen",
-                Filter = "Programme und Verknüpfungen|*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms|Alle Dateien|*.*"
+                Multiselect = true, DereferenceLinks = false, Title = L.T("Programme oder Dateien hinzufügen", "Add programs or files"),
+                Filter = L.T("Programme und Verknüpfungen", "Programs and shortcuts") + "|*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms|"
+                       + L.T("Alle Dateien", "All files") + "|*.*"
             })
             {
                 if (d.ShowDialog() != DialogResult.OK) return;
@@ -564,7 +589,7 @@ namespace QuickDock
 
         void AddFolderDialog(List<DockItem> list, int index)
         {
-            using (var d = new FolderBrowserDialog { Description = "Ordner oder Laufwerk für die Leiste wählen", ShowNewFolderButton = false })
+            using (var d = new FolderBrowserDialog { Description = L.T("Ordner oder Laufwerk für die Leiste wählen", "Choose a folder or drive for the bar"), ShowNewFolderButton = false })
             {
                 if (d.ShowDialog() != DialogResult.OK) return;
                 var it = ToolbarImport.MakeItem(Store, d.SelectedPath);
@@ -574,7 +599,7 @@ namespace QuickDock
 
         void AddUrlDialog(List<DockItem> list, int index)
         {
-            string url = InputDialog.Ask(this, "Webseite hinzufügen", "Adresse (URL):", "https://");
+            string url = InputDialog.Ask(this, L.T("Webseite hinzufügen", "Add website"), L.T("Adresse (URL):", "Address (URL):"), "https://");
             if (string.IsNullOrEmpty(url) || url == "https://") return;
             if (!Shell.IsUrl(url)) url = "https://" + url;
             InsertItems(list, index, new List<DockItem> { CreateUrlItem(url, null) });
@@ -592,16 +617,24 @@ namespace QuickDock
         {
             List<string> order;
             string detected = ToolbarImport.DetectFolder(out order);
-            using (var d = new FolderBrowserDialog { Description = "Ordner mit Verknüpfungen importieren (z. B. eine alte Taskleisten-Symbolleiste)", ShowNewFolderButton = false })
+            using (var d = new FolderBrowserDialog
+            {
+                Description = L.T("Ordner mit Verknüpfungen importieren (z. B. eine alte Taskleisten-Symbolleiste)",
+                                  "Import a folder of shortcuts (e.g. an old taskbar toolbar)"),
+                ShowNewFolderButton = false
+            })
             {
                 if (detected != null) d.SelectedPath = detected;
                 if (d.ShowDialog() != DialogResult.OK) return;
-                var r = MessageBox.Show("Als eigene Gruppe importieren?\n\nJa = als Gruppe „" + Path.GetFileName(d.SelectedPath) + "“\nNein = einzeln ans Ende der Leiste",
-                    "Ordner importieren", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                string folderName = L.Q(Path.GetFileName(d.SelectedPath));
+                var r = MessageBox.Show(
+                    L.T("Als eigene Gruppe importieren?\n\nJa = als Gruppe " + folderName + "\nNein = einzeln ans Ende der Leiste",
+                        "Import as a group of its own?\n\nYes = as the group " + folderName + "\nNo = one by one at the end of the bar"),
+                    L.T("Ordner importieren", "Import folder"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel) return;
                 // null: the importer looks up the toolbar order for whichever folder was picked
                 var items = ToolbarImport.ImportFolder(Store, d.SelectedPath, null, r == DialogResult.No);
-                if (items.Count == 0) { Notify("Keine Verknüpfungen gefunden.", ToolTipIcon.Info); return; }
+                if (items.Count == 0) { Notify(L.T("Keine Verknüpfungen gefunden.", "No shortcuts found."), ToolTipIcon.Info); return; }
                 if (r == DialogResult.Yes)
                 {
                     var kids = new List<DockItem>();
@@ -624,7 +657,11 @@ namespace QuickDock
 
         void ExportBackup()
         {
-            using (var d = new SaveFileDialog { Filter = "ZIP-Archiv|*.zip", FileName = "QuickDock-Sicherung-" + DateTime.Now.ToString("yyyy-MM-dd") + ".zip" })
+            using (var d = new SaveFileDialog
+            {
+                Filter = L.T("ZIP-Archiv", "ZIP archive") + "|*.zip",
+                FileName = L.T("ToolRow-Sicherung-", "ToolRow-Backup-") + DateTime.Now.ToString("yyyy-MM-dd") + ".zip"
+            })
             {
                 if (d.ShowDialog() != DialogResult.OK) return;
                 try
@@ -637,28 +674,31 @@ namespace QuickDock
                         if (Directory.Exists(Store.LinksDir))
                             foreach (var f in Directory.GetFiles(Store.LinksDir)) zip.CreateEntryFromFile(f, "Links/" + Path.GetFileName(f));
                     }
-                    Notify("Sicherung gespeichert:\n" + d.FileName, ToolTipIcon.Info);
+                    Notify(L.T("Sicherung gespeichert:\n", "Backup saved:\n") + d.FileName, ToolTipIcon.Info);
                 }
-                catch (Exception ex) { MessageBox.Show("Sicherung fehlgeschlagen:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                catch (Exception ex) { MessageBox.Show(L.T("Sicherung fehlgeschlagen:\n", "Backup failed:\n") + ex.Message, "ToolRow", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             }
         }
 
         void ImportBackup()
         {
-            using (var d = new OpenFileDialog { Filter = "QuickDock-Sicherung|*.zip" })
+            using (var d = new OpenFileDialog { Filter = L.T("ToolRow-Sicherung", "ToolRow backup") + "|*.zip" })
             {
                 if (d.ShowDialog() != DialogResult.OK) return;
-                if (MessageBox.Show("Die aktuelle Leiste wird durch die Sicherung ersetzt.\n(Rückgängig ist danach über das Menü möglich.)", "Sicherung importieren",
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-                string tmp = Path.Combine(Path.GetTempPath(), "QuickDock-Import-" + Guid.NewGuid().ToString("N"));
+                if (MessageBox.Show(
+                        L.T("Die aktuelle Leiste wird durch die Sicherung ersetzt.\n(Rückgängig ist danach über das Menü möglich.)",
+                            "The current bar will be replaced by the backup.\n(You can undo this from the menu afterwards.)"),
+                        L.T("Sicherung importieren", "Import backup"),
+                        MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                string tmp = Path.Combine(Path.GetTempPath(), "ToolRow-Import-" + Guid.NewGuid().ToString("N"));
                 try
                 {
                     ZipFile.ExtractToDirectory(d.FileName, tmp);
                     string items = Path.Combine(tmp, "items.json");
-                    if (!File.Exists(items)) throw new Exception("Keine items.json im Archiv.");
+                    if (!File.Exists(items)) throw new Exception(L.T("Keine items.json im Archiv.", "No items.json in the archive."));
                     var js = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
                     var file = js.Deserialize<ItemsFile>(File.ReadAllText(items));
-                    if (file == null || file.Items == null) throw new Exception("items.json ist leer oder ungültig.");
+                    if (file == null || file.Items == null) throw new Exception(L.T("items.json ist leer oder ungültig.", "items.json is empty or invalid."));
                     string links = Path.Combine(tmp, "Links");
                     Directory.CreateDirectory(Store.LinksDir);
                     if (Directory.Exists(links))
@@ -667,9 +707,9 @@ namespace QuickDock
                     File.Copy(items, Store.ItemsPath, true);
                     Store.LoadItems();
                     Changed();
-                    Notify("Sicherung importiert.", ToolTipIcon.Info);
+                    Notify(L.T("Sicherung importiert.", "Backup imported."), ToolTipIcon.Info);
                 }
-                catch (Exception ex) { MessageBox.Show("Import fehlgeschlagen:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                catch (Exception ex) { MessageBox.Show(L.T("Import fehlgeschlagen:\n", "Import failed:\n") + ex.Message, "ToolRow", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 finally { try { Directory.Delete(tmp, true); } catch { } }
             }
         }
@@ -683,8 +723,10 @@ namespace QuickDock
                 bool useExisting = false;
                 if (File.Exists(Path.Combine(newDir, "items.json")))
                 {
-                    var r = MessageBox.Show("In diesem Ordner liegt bereits eine QuickDock-Leiste.\n\nJa = diese Leiste verwenden\nNein = meine aktuelle Leiste dorthin kopieren (überschreibt)",
-                        "Datenordner", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                    var r = MessageBox.Show(
+                        L.T("In diesem Ordner liegt bereits eine ToolRow-Leiste.\n\nJa = diese Leiste verwenden\nNein = meine aktuelle Leiste dorthin kopieren (überschreibt)",
+                            "This folder already contains a ToolRow bar.\n\nYes = use that bar\nNo = copy my current bar there (overwrites)"),
+                        L.T("Datenordner", "Data folder"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                     if (r == DialogResult.Cancel) return;
                     useExisting = r == DialogResult.Yes;
                 }
@@ -699,7 +741,11 @@ namespace QuickDock
                 StartWatcher();
                 Changed(false);
             }
-            catch (Exception ex) { MessageBox.Show("Datenordner konnte nicht geändert werden:\n" + ex.Message, "QuickDock", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(L.T("Datenordner konnte nicht geändert werden:\n", "The data folder could not be changed:\n") + ex.Message,
+                    "ToolRow", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         // ================================================================= settings / hotkey / autostart
@@ -708,7 +754,7 @@ namespace QuickDock
         {
             get
             {
-                try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("QuickDock") != null; }
+                try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("ToolRow") != null; }
                 catch { return false; }
             }
         }
@@ -719,8 +765,8 @@ namespace QuickDock
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (on) k.SetValue("QuickDock", "\"" + Application.ExecutablePath + "\"");
-                    else k.DeleteValue("QuickDock", false);
+                    if (on) k.SetValue("ToolRow", "\"" + Application.ExecutablePath + "\"");
+                    else k.DeleteValue("ToolRow", false);
                 }
             }
             catch { }
@@ -733,6 +779,8 @@ namespace QuickDock
                 if (f.ShowDialog() != DialogResult.OK) return;
                 bool autostart;
                 f.ApplyTo(Settings, out autostart);
+                L.Apply(Settings.Language);
+                if (search != null && !search.IsDisposed) { search.Dispose(); search = null; }
                 if (autostart != AutostartEnabled) SetAutostart(autostart);
                 if (!string.IsNullOrEmpty(f.NewDataDir)) ChangeDataDir(f.NewDataDir);
                 Theme = Theme.Create(Settings.Theme);
@@ -771,7 +819,8 @@ namespace QuickDock
             }
             if (vk == 0) return;
             if (!Native.RegisterHotKey(Dock.Handle, 1, mods | Native.MOD_NOREPEAT, vk))
-                Notify("Der Such-Hotkey " + HotkeyLabel(hk) + " wird schon von einem anderen Programm benutzt. Bitte in den Einstellungen einen anderen wählen.", ToolTipIcon.Warning);
+                Notify(L.T("Der Such-Hotkey " + HotkeyLabel(hk) + " wird schon von einem anderen Programm benutzt. Bitte in den Einstellungen einen anderen wählen.",
+                           "The search hotkey " + HotkeyLabel(hk) + " is already used by another program. Please choose a different one in the settings."), ToolTipIcon.Warning);
         }
 
         // ================================================================= popups / search / menus
@@ -843,42 +892,42 @@ namespace QuickDock
 
             if (it != null && it.IsLink)
             {
-                var open = MI("Öffnen", () => Launch(it, false));
+                var open = MI(L.T("Öffnen", "Open"), () => Launch(it, false));
                 open.Font = new Font(m.Font, FontStyle.Bold);
                 items.Add(open);
-                items.Add(MI("Als Administrator ausführen", () => Launch(it, true)));
+                items.Add(MI(L.T("Als Administrator ausführen", "Run as administrator"), () => Launch(it, true)));
                 string full = FullPath(it);
                 bool isFile = !Shell.IsUrl(full) && !Shell.IsShellPath(full);
-                if (isFile) items.Add(MI("Dateispeicherort öffnen", () => OpenLocation(it)));
+                if (isFile) items.Add(MI(L.T("Dateispeicherort öffnen", "Open file location"), () => OpenLocation(it)));
                 items.Add(new ToolStripSeparator());
-                items.Add(MI("Umbenennen …", () => Rename(it)));
-                items.Add(MI("Bearbeiten …", () => Edit(it)));
-                if (isFile) items.Add(MI("Windows-Eigenschaften …", () => Shell.ShowProperties(full)));
-                var mv = new ToolStripMenuItem("In Gruppe verschieben");
+                items.Add(MI(L.T("Umbenennen …", "Rename …"), () => Rename(it)));
+                items.Add(MI(L.T("Bearbeiten …", "Edit …"), () => Edit(it)));
+                if (isFile) items.Add(MI(L.T("Windows-Eigenschaften …", "Windows properties …"), () => Shell.ShowProperties(full)));
+                var mv = new ToolStripMenuItem(L.T("In Gruppe verschieben", "Move to group"));
                 foreach (var g in Store.Items)
                     if (g.IsGroup && g != container) mv.DropDownItems.Add(MI(g.Name, () => MoveItem(it, g.Children, g, g.Children.Count)));
                 if (mv.DropDownItems.Count > 0) mv.DropDownItems.Add(new ToolStripSeparator());
-                mv.DropDownItems.Add(MI("Neue Gruppe …", () => NewGroupWith(it)));
+                mv.DropDownItems.Add(MI(L.T("Neue Gruppe …", "New group …"), () => NewGroupWith(it)));
                 if (container != null)
-                    mv.DropDownItems.Add(MI("Aus der Gruppe herausnehmen", () => MoveItem(it, Store.Items, null, Store.Items.IndexOf(container) + 1)));
+                    mv.DropDownItems.Add(MI(L.T("Aus der Gruppe herausnehmen", "Take out of the group"), () => MoveItem(it, Store.Items, null, Store.Items.IndexOf(container) + 1)));
                 items.Add(mv);
                 items.Add(new ToolStripSeparator());
-                items.Add(MI("Aus der Leiste entfernen", () => Remove(it)));
+                items.Add(MI(L.T("Aus der Leiste entfernen", "Remove from the bar"), () => Remove(it)));
             }
             else if (it != null && it.IsGroup)
             {
-                var open = MI("Öffnen", () => ToggleGroupPopup(it, anchor));
+                var open = MI(L.T("Öffnen", "Open"), () => ToggleGroupPopup(it, anchor));
                 open.Font = new Font(m.Font, FontStyle.Bold);
                 items.Add(open);
-                items.Add(MI("Alle starten", () => LaunchAll(it)));
+                items.Add(MI(L.T("Alle starten", "Launch all"), () => LaunchAll(it)));
                 items.Add(new ToolStripSeparator());
-                items.Add(MI("Umbenennen …", () => Rename(it)));
-                items.Add(MI("Gruppe auflösen", () => Ungroup(it)));
-                items.Add(MI("Gruppe mit Inhalt entfernen", () => Remove(it)));
+                items.Add(MI(L.T("Umbenennen …", "Rename …"), () => Rename(it)));
+                items.Add(MI(L.T("Gruppe auflösen", "Ungroup"), () => Ungroup(it)));
+                items.Add(MI(L.T("Gruppe mit Inhalt entfernen", "Remove group and its content"), () => Remove(it)));
             }
             else if (it != null && it.IsSep)
             {
-                items.Add(MI("Trennlinie entfernen", () => Remove(it)));
+                items.Add(MI(L.T("Trennlinie entfernen", "Remove separator"), () => Remove(it)));
             }
             if (it != null) items.Add(new ToolStripSeparator());
             AddGeneralItems(items, list, container, insertAt);
@@ -890,32 +939,33 @@ namespace QuickDock
 
         void AddGeneralItems(ToolStripItemCollection items, List<DockItem> list, DockItem container, int insertAt)
         {
-            var add = new ToolStripMenuItem("Hinzufügen");
-            add.DropDownItems.Add(MI("Programm oder Datei …", () => AddFilesDialog(list, insertAt)));
-            add.DropDownItems.Add(MI("Ordner oder Laufwerk …", () => AddFolderDialog(list, insertAt)));
-            add.DropDownItems.Add(MI("Webseite (URL) …", () => AddUrlDialog(list, insertAt)));
-            add.DropDownItems.Add(MI("Installierte App (über die Suche) …", ShowSearch));
+            var add = new ToolStripMenuItem(L.T("Hinzufügen", "Add"));
+            add.DropDownItems.Add(MI(L.T("Programm oder Datei …", "Program or file …"), () => AddFilesDialog(list, insertAt)));
+            add.DropDownItems.Add(MI(L.T("Ordner oder Laufwerk …", "Folder or drive …"), () => AddFolderDialog(list, insertAt)));
+            add.DropDownItems.Add(MI(L.T("Webseite (URL) …", "Website (URL) …"), () => AddUrlDialog(list, insertAt)));
+            add.DropDownItems.Add(MI(L.T("Installierte App (über die Suche) …", "Installed app (via search) …"), ShowSearch));
             add.DropDownItems.Add(new ToolStripSeparator());
-            add.DropDownItems.Add(MI("Trennlinie", () => AddSeparator(list, insertAt)));
-            if (container == null) add.DropDownItems.Add(MI("Neue Gruppe …", () => NewGroup(insertAt)));
+            add.DropDownItems.Add(MI(L.T("Trennlinie", "Separator"), () => AddSeparator(list, insertAt)));
+            if (container == null) add.DropDownItems.Add(MI(L.T("Neue Gruppe …", "New group …"), () => NewGroup(insertAt)));
             items.Add(add);
-            var s = MI("Suchen …", ShowSearch);
+            var s = MI(L.T("Suchen …", "Search …"), ShowSearch);
             s.ShortcutKeyDisplayString = HotkeyLabel(Settings.Hotkey);
             items.Add(s);
-            if (Store.CanUndo) items.Add(MI("Rückgängig", Undo));
-            var lk = MI("Leiste sperren", () => { Settings.Locked = !Settings.Locked; SaveSettings(); });
+            if (Store.CanUndo) items.Add(MI(L.T("Rückgängig", "Undo"), Undo));
+            var lk = MI(L.T("Leiste sperren", "Lock the bar"), () => { Settings.Locked = !Settings.Locked; SaveSettings(); });
             lk.Checked = Settings.Locked;
             items.Add(lk);
             items.Add(new ToolStripSeparator());
-            items.Add(MI("Einstellungen …", ShowSettings));
-            var more = new ToolStripMenuItem("Weitere");
-            more.DropDownItems.Add(MI("Ordner importieren …", ImportFolderDialog));
-            more.DropDownItems.Add(MI("Sicherung exportieren …", ExportBackup));
-            more.DropDownItems.Add(MI("Sicherung importieren …", ImportBackup));
-            more.DropDownItems.Add(MI("Datenordner öffnen", () => StartProcess(new ProcessStartInfo(Store.DataDir) { UseShellExecute = true }, "Datenordner")));
+            items.Add(MI(L.T("Einstellungen …", "Settings …"), ShowSettings));
+            var more = new ToolStripMenuItem(L.T("Weitere", "More"));
+            more.DropDownItems.Add(MI(L.T("Ordner importieren …", "Import folder …"), ImportFolderDialog));
+            more.DropDownItems.Add(MI(L.T("Sicherung exportieren …", "Export backup …"), ExportBackup));
+            more.DropDownItems.Add(MI(L.T("Sicherung importieren …", "Import backup …"), ImportBackup));
+            more.DropDownItems.Add(MI(L.T("Datenordner öffnen", "Open data folder"),
+                () => StartProcess(new ProcessStartInfo(Store.DataDir) { UseShellExecute = true }, L.T("Datenordner", "Data folder"))));
             items.Add(more);
-            items.Add(MI(Settings.Visible ? "Leiste ausblenden" : "Leiste einblenden", ToggleVisible));
-            items.Add(MI("QuickDock beenden", Exit));
+            items.Add(MI(Settings.Visible ? L.T("Leiste ausblenden", "Hide the bar") : L.T("Leiste einblenden", "Show the bar"), ToggleVisible));
+            items.Add(MI(L.T("ToolRow beenden", "Exit ToolRow"), Exit));
         }
 
         // ================================================================= shutdown
@@ -942,7 +992,7 @@ namespace QuickDock
                 var app = Current;
                 string dir = app != null && app.Store != null ? app.Store.LocalDir : Path.GetTempPath();
                 File.AppendAllText(Path.Combine(dir, "error.log"), DateTime.Now + "  " + ex + Environment.NewLine + Environment.NewLine);
-                if (app != null) app.Notify("Ein Fehler ist aufgetreten (Details in error.log): " + ex.Message, ToolTipIcon.Warning);
+                if (app != null) app.Notify(L.T("Ein Fehler ist aufgetreten (Details in error.log): ", "An error occurred (details in error.log): ") + ex.Message, ToolTipIcon.Warning);
             }
             catch { }
         }
@@ -954,19 +1004,19 @@ namespace QuickDock
         static void Main(string[] args)
         {
             bool created;
-            var mutex = new Mutex(true, @"Local\QuickDock.SingleInstance", out created);
+            var mutex = new Mutex(true, @"Local\ToolRow.SingleInstance", out created);
             bool exit = Array.Exists(args, a => a.Equals("/exit", StringComparison.OrdinalIgnoreCase));
             if (!created)
             {
                 // already running: "/exit" ends it, anything else opens its search.
                 // Hand our foreground right to it, so the search window really gets the keyboard focus.
                 Native.AllowSetForegroundWindow(-1);
-                try { using (var ev = EventWaitHandle.OpenExisting(exit ? @"Local\QuickDock.Exit" : @"Local\QuickDock.ShowSearch")) ev.Set(); } catch { }
+                try { using (var ev = EventWaitHandle.OpenExisting(exit ? @"Local\ToolRow.Exit" : @"Local\ToolRow.ShowSearch")) ev.Set(); } catch { }
                 return;
             }
             if (exit) return;
-            var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\QuickDock.ShowSearch");
-            var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\QuickDock.Exit");
+            var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ToolRow.ShowSearch");
+            var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ToolRow.Exit");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

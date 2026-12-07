@@ -1,5 +1,5 @@
 param([string]$Out = "$PSScriptRoot\src\app.ico")
-# Draws the QuickDock icon (gradient tile with four white squares) and writes a multi-size .ico
+# Draws the ToolRow icon (gradient tile with four white squares) and writes a multi-size .ico
 Add-Type -AssemblyName System.Drawing
 
 function New-RoundPath([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {

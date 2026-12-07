@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
-namespace QuickDock
+namespace ToolRow
 {
     /// <summary>Spotlight-style quick launcher (global hotkey): type a few letters, press Enter.</summary>
     public class SearchForm : Form
@@ -39,7 +39,7 @@ namespace QuickDock
             TopMost = true;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
-            Text = "QuickDock Suche";
+            Text = L.T("ToolRow-Suche", "ToolRow search");
             if (app.AppIcon != null) Icon = app.AppIcon;
             box = new TextBox { BorderStyle = BorderStyle.None, Font = app.BigFont };
             view = new ResultView(this);
@@ -81,11 +81,24 @@ namespace QuickDock
             Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + wa.Height / 5);
             if (!Visible) Show();
             Native.SetCorners(Handle, 2);
-            Native.SendMessageStr(box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, "Programm, Verknüpfung oder App suchen …");
+            Native.SendMessageStr(box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, L.T("Programm, Verknüpfung oder App suchen …", "Search for a program, shortcut or app …"));
             Native.SetForegroundWindow(Handle);
             Activate();
             box.Focus();
             if (app.Settings.SearchApps) app.Catalog.RefreshIfOld();
+        }
+
+        /// <summary>For tools/Screenshots.cs: lays the window out for a query without showing it.</summary>
+        internal void PrepareFor(string query)
+        {
+            var th = app.Theme;
+            BackColor = th.PopupBg;
+            box.BackColor = th.PopupBg;
+            box.ForeColor = th.Text;
+            box.Text = query;
+            Requery();
+            Width = app.S(640);
+            DoLayoutInternal();
         }
 
         void DoLayoutInternal()
@@ -146,11 +159,11 @@ namespace QuickDock
             else
             {
                 string calc = TryCalc(q);
-                if (calc != null) res.Add(new Result { Title = "= " + calc, Sub = "Rechner · Enter kopiert das Ergebnis", Calc = calc, Glyph = "", Score = 50000 });
+                if (calc != null) res.Add(new Result { Title = "= " + calc, Sub = L.T("Rechner · Enter kopiert das Ergebnis", "Calculator · Enter copies the result"), Calc = calc, Glyph = "", Score = 50000 });
                 if (Regex.IsMatch(q, @"^(https?://|www\.)\S+$", RegexOptions.IgnoreCase))
-                    res.Add(new Result { Title = q, Sub = "Webseite öffnen", Url = q.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + q : q, Icon = "https://x", Score = 40000 });
+                    res.Add(new Result { Title = q, Sub = L.T("Webseite öffnen", "Open website"), Url = q.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + q : q, Icon = "https://x", Score = 40000 });
                 if (Regex.IsMatch(q, @"^([a-zA-Z]:\\|\\\\)"))
-                    res.Add(new Result { Title = q, Sub = "Pfad öffnen", OpenPath = q, Glyph = "", Score = 40000 });
+                    res.Add(new Result { Title = q, Sub = L.T("Pfad öffnen", "Open path"), OpenPath = q, Glyph = "", Score = 40000 });
                 foreach (var kv in links)
                 {
                     int s = Score(kv.Key.Name, q);
@@ -165,7 +178,7 @@ namespace QuickDock
                         if (seen.Contains(a.Name)) continue;
                         int s = Score(a.Name, q);
                         if (s <= 0) continue;
-                        res.Add(new Result { Title = a.Name, Sub = "Installierte App · Strg+Enter = zur Leiste hinzufügen", Entry = a, Icon = a.Path, Score = s });
+                        res.Add(new Result { Title = a.Name, Sub = L.T("Installierte App · Strg+Enter = zur Leiste hinzufügen", "Installed app · Ctrl+Enter = add to the bar"), Entry = a, Icon = a.Path, Score = s });
                     }
                 }
             }
@@ -182,7 +195,7 @@ namespace QuickDock
         {
             return new Result
             {
-                Title = it.Name, Sub = grp != null ? "In der Leiste › " + grp.Name : "In der Leiste",
+                Title = it.Name, Sub = L.T("In der Leiste", "On the bar") + (grp != null ? " › " + grp.Name : ""),
                 Item = it, Icon = app.FullPath(it), Score = score
             };
         }
@@ -300,10 +313,10 @@ namespace QuickDock
             if (i < 0 || i >= results.Count) return;
             var r = results[i];
             var m = app.NewMenu();
-            m.Items.Add(App.MI("Starten", () => Run(i, "open")));
-            if (r.Item != null || r.Entry != null) m.Items.Add(App.MI("Als Administrator ausführen", () => Run(i, "admin")));
-            if (r.Entry != null) m.Items.Add(App.MI("Zur Leiste hinzufügen", () => Run(i, "add")));
-            if (r.Item != null) m.Items.Add(App.MI("Dateispeicherort öffnen", () => Run(i, "location")));
+            m.Items.Add(App.MI(L.T("Starten", "Launch"), () => Run(i, "open")));
+            if (r.Item != null || r.Entry != null) m.Items.Add(App.MI(L.T("Als Administrator ausführen", "Run as administrator"), () => Run(i, "admin")));
+            if (r.Entry != null) m.Items.Add(App.MI(L.T("Zur Leiste hinzufügen", "Add to the bar"), () => Run(i, "add")));
+            if (r.Item != null) m.Items.Add(App.MI(L.T("Dateispeicherort öffnen", "Open file location"), () => Run(i, "location")));
             menuOpen = true;
             m.Closed += delegate { menuOpen = false; };
             m.Show(screenPt);
@@ -344,7 +357,7 @@ namespace QuickDock
                 using (var sf = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
                 {
                     if (f.results.Count == 0)
-                        g.DrawString("Keine Treffer", app.UiFont, sb, new RectangleF(app.S(24), y, Width - app.S(48), rowH), sf);
+                        g.DrawString(L.T("Keine Treffer", "No results"), app.UiFont, sb, new RectangleF(app.S(24), y, Width - app.S(48), rowH), sf);
                     for (int i = 0; i < f.results.Count; i++)
                     {
                         var r = f.results[i];
@@ -367,7 +380,8 @@ namespace QuickDock
                         g.DrawString(r.Sub ?? "", app.SmallFont, sb, new RectangleF(tx, rr.Y + rowH / 2f - app.S(1), tw, rowH / 2f - app.S(4)), sf);
                         y += rowH;
                     }
-                    string foot = "↵ Starten     ⇧+↵ Als Admin     Strg+↵ Zur Leiste     Alt+↵ Speicherort     Esc Schließen";
+                    string foot = L.T("↵ Starten     ⇧+↵ Als Admin     Strg+↵ Zur Leiste     Alt+↵ Speicherort     Esc Schließen",
+                                      "↵ Launch     ⇧+↵ As admin     Ctrl+↵ Add to bar     Alt+↵ Location     Esc Close");
                     using (var c = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
                         g.DrawString(foot, app.SmallFont, sb, new RectangleF(app.S(8), Height - app.S(30), Width - app.S(16), app.S(26)), c);
                 }

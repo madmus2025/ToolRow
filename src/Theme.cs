@@ -9,7 +9,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace QuickDock
+namespace ToolRow
 {
     public class Theme
     {
@@ -167,7 +167,7 @@ namespace QuickDock
         public static void Init(Control uiControl)
         {
             ui = uiControl;
-            var t = new Thread(Worker) { IsBackground = true, Name = "QuickDock.Icons" };
+            var t = new Thread(Worker) { IsBackground = true, Name = "ToolRow.Icons" };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
         }
@@ -183,6 +183,12 @@ namespace QuickDock
                 if (pending.Add(key)) queue.Add(new Req { Key = key, Path = path, Px = px });
             }
             return null;
+        }
+
+        /// <summary>Puts a ready icon into the cache (tools/Screenshots.cs uses it for its neutral demo icons).</summary>
+        internal static void Put(string path, int px, Bitmap bmp)
+        {
+            lock (sync) icons[px + "|" + path] = bmp;
         }
 
         public static TargetInfo GetTarget(string path)

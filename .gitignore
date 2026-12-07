@@ -1,5 +1,5 @@
 # build output (create it with build.ps1)
-QuickDock.exe
+ToolRow.exe
 *.pdb
 
 # portable mode data and logs

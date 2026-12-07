@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace QuickDock
+namespace ToolRow
 {
     /// <summary>The bar itself: registered as a Windows "AppBar" so it reserves screen space like the taskbar.</summary>
     public class DockForm : Form
@@ -21,14 +21,14 @@ namespace QuickDock
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            Text = "QuickDock";
+            Text = "ToolRow";
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.Black;
             Panel = new ItemPanel(app);
             Panel.Source = () => app.Store.Items;
             Panel.Dock = DockStyle.Fill;
             Controls.Add(Panel);
-            callbackMsg = Native.RegisterWindowMessage("QuickDock.AppBar");
+            callbackMsg = Native.RegisterWindowMessage("ToolRow.AppBar");
             taskbarCreatedMsg = Native.RegisterWindowMessage("TaskbarCreated");
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         }
@@ -231,7 +231,7 @@ namespace QuickDock
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
-            // the bar is the app: closing it (Alt+F4, Task Manager "close") ends QuickDock cleanly
+            // the bar is the app: closing it (Alt+F4, Task Manager "close") ends ToolRow cleanly
             app.Post(app.Exit);
         }
     }
@@ -378,8 +378,8 @@ namespace QuickDock
         public void ShowAt(string t, Rectangle anchor, string side)
         {
             text = t ?? "";
-            Size ts = TextRenderer.MeasureText(text, app.UiFont);
-            int w = ts.Width + app.S(18), h = ts.Height + app.S(10), gap = app.S(8);
+            Size sz = Measure(app, text);
+            int w = sz.Width, h = sz.Height, gap = app.S(8);
             if (side == null)
             {
                 string e = app.Settings.Edge;
@@ -407,14 +407,25 @@ namespace QuickDock
             if (Visible) Hide();
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        internal static Size Measure(App app, string text)
+        {
+            Size ts = TextRenderer.MeasureText(text, app.UiFont);
+            return new Size(ts.Width + app.S(18), ts.Height + app.S(10));
+        }
+
+        /// <summary>The tooltip's look; also used by tools/Screenshots.cs.</summary>
+        internal static void PaintHint(Graphics g, App app, string text, Rectangle r)
         {
             var th = app.Theme;
-            var g = e.Graphics;
-            g.Clear(th.PopupBg);
-            using (var p = new Pen(th.Border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-            TextRenderer.DrawText(g, text, app.UiFont, ClientRectangle, th.Text,
+            using (var b = new SolidBrush(th.PopupBg)) g.FillRectangle(b, r);
+            using (var p = new Pen(th.Border)) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+            TextRenderer.DrawText(g, text, app.UiFont, r, th.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            PaintHint(e.Graphics, app, text, ClientRectangle);
         }
     }
 }

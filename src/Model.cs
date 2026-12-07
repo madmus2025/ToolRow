@@ -7,7 +7,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace QuickDock
+namespace ToolRow
 {
     public class DockItem
     {
@@ -37,8 +37,9 @@ namespace QuickDock
         public AppSettings()
         {
             Edge = "bottom"; IconSize = 16; Theme = "auto"; Glass = true; Hotkey = "Ctrl+Alt+Space";
-            SearchApps = true; FloatX = int.MinValue; FloatY = int.MinValue; Visible = true;
+            SearchApps = true; FloatX = int.MinValue; FloatY = int.MinValue; Visible = true; Language = "auto";
         }
+        public string Language { get; set; }     // auto | de | en
         public string Edge { get; set; }          // bottom | top | left | right | float
         public string ScreenName { get; set; }    // device name, empty = primary
         public int IconSize { get; set; }
@@ -75,7 +76,7 @@ namespace QuickDock
             string exeDir = System.IO.Path.GetDirectoryName(Application.ExecutablePath);
             LocalDir = File.Exists(System.IO.Path.Combine(exeDir, "portable.txt"))
                 ? System.IO.Path.Combine(exeDir, "Data")
-                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QuickDock");
+                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ToolRow");
             Directory.CreateDirectory(LocalDir);
         }
 

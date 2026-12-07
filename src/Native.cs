@@ -9,7 +9,7 @@ using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace QuickDock
+namespace ToolRow
 {
     [StructLayout(LayoutKind.Sequential)]
     internal struct BITMAPINFOHEADER
