@@ -62,6 +62,7 @@ namespace ToolRow
         public void Start(string[] args, EventWaitHandle searchSignal, EventWaitHandle exitSignal)
         {
             Current = this;
+            NoteExeId();
             using (var g = Graphics.FromHwnd(IntPtr.Zero)) ScaleF = g.DpiX / 96f;
             UiFont = new Font("Segoe UI", 9.5f);
             UiFontBold = new Font("Segoe UI Semibold", 9.5f);
@@ -108,6 +109,7 @@ namespace ToolRow
                 branch = "first start";
             }
             LogStart(itemsFound, branch);
+            RepairAutostart();
 
             Theme = Theme.Create(Settings.Theme);
             IconCache.Init(Ui);
@@ -913,9 +915,76 @@ namespace ToolRow
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (on) k.SetValue("ToolRow", "\"" + Application.ExecutablePath + "\"");
+                    if (on) k.SetValue("ToolRow", "\"" + ExePath + "\"");
                     else k.DeleteValue("ToolRow", false);
                 }
+            }
+            catch { }
+        }
+
+        static long exeFileId;      // NTFS file ID of ToolRow.exe, noted at start
+        static string exeVolume;    // the drive it is on, e.g. X:\
+
+        static void NoteExeId()
+        {
+            string exe = Application.ExecutablePath, root = Path.GetPathRoot(exe);
+            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\")) return;   // network share: file IDs are not reliable there
+            exeFileId = Native.FileId(exe);
+            exeVolume = root;
+        }
+
+        /// <summary>
+        /// Where ToolRow.exe is now. If its folder is renamed or moved while ToolRow runs, Windows keeps reporting the path
+        /// it was started from, so look the file up by its ID instead.
+        /// </summary>
+        public static string ExePath
+        {
+            get
+            {
+                string exe = Application.ExecutablePath;
+                if (exeFileId == 0 || File.Exists(exe)) return exe;
+                return Native.PathOfFileId(exeVolume, exeFileId) ?? exe;
+            }
+        }
+
+        /// <summary>The exe that "Start with Windows" launches, null if autostart is off.</summary>
+        static string AutostartTarget
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(RunKey))
+                    {
+                        string v = k == null ? null : k.GetValue("ToolRow") as string;
+                        if (string.IsNullOrEmpty(v)) return null;
+                        v = v.Trim();
+                        if (!v.StartsWith("\"")) return v;
+                        int end = v.IndexOf('"', 1);
+                        return end > 0 ? v.Substring(1, end - 1) : v.Trim('"');
+                    }
+                }
+                catch { return null; }
+            }
+        }
+
+        /// <summary>
+        /// If autostart points to a ToolRow.exe on a local drive that is no longer there (its folder was renamed or moved),
+        /// point it here. A copy elsewhere that still exists is left alone, so trying out a second copy does not take over
+        /// the autostart. Runs at start, after the settings and when Windows shuts down.
+        /// </summary>
+        void RepairAutostart()
+        {
+            try
+            {
+                string target = AutostartTarget, exe = ExePath;
+                if (string.IsNullOrEmpty(target) || string.Equals(target, exe, StringComparison.OrdinalIgnoreCase)) return;
+                string root = Path.GetPathRoot(target);
+                // only local disks: a network or USB drive that is just not connected does not mean the exe moved
+                if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\") || new DriveInfo(root).DriveType != DriveType.Fixed) return;
+                if (File.Exists(target) || !File.Exists(exe)) return;
+                SetAutostart(true);
+                Log("Autostart pointed to " + target + ", which is no longer there. Now: " + exe);
             }
             catch { }
         }
@@ -930,6 +999,7 @@ namespace ToolRow
                 L.Apply(Settings.Language);
                 if (search != null && !search.IsDisposed) { search.Dispose(); search = null; }
                 if (autostart != AutostartEnabled) SetAutostart(autostart);
+                RepairAutostart();
                 if (!string.IsNullOrEmpty(f.NewDataDir)) ChangeDataDir(f.NewDataDir);
                 Theme = Theme.Create(Settings.Theme);
                 SaveSettings();
@@ -1129,6 +1199,7 @@ namespace ToolRow
             if (cleanedUp) return;
             cleanedUp = true;
             try { if (savePending) TrySaveItems(); } catch { }
+            RepairAutostart();   // the folder may have been renamed while ToolRow ran: the next logon must still find it
             try { if (Dock != null && !Dock.IsDisposed) { Native.UnregisterHotKey(Dock.Handle, 1); Dock.RemoveAppBar(); } } catch { }
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
         }

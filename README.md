@@ -122,6 +122,7 @@ The language starts on *Automatic* and follows the Windows display language.
 Get `ToolRow.exe` from the [releases](https://github.com/madmus2025/ToolRow/releases/latest) and put it in a folder of your choice.
 The exe is not code-signed, so Windows SmartScreen may warn on the first start: *More info* → *Run anyway*.
 If you prefer, build it yourself from the source (see below), it takes a few seconds.
+You can move or rename the folder later, even while ToolRow is running: *Start with Windows* follows it to the new place.
 
 ## Building
 

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace ToolRow
 {
@@ -63,6 +64,70 @@ namespace ToolRow
         public const int ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABM_ACTIVATE = 6, ABM_WINDOWPOSCHANGED = 9;
         public const int ABE_LEFT = 0, ABE_TOP = 1, ABE_RIGHT = 2, ABE_BOTTOM = 3;
         public const int ABN_POSCHANGED = 1, ABN_FULLSCREENAPP = 2;
+
+        // ---- finding a file again by its ID after it or its folder was renamed or moved
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BY_HANDLE_FILE_INFORMATION
+        {
+            public uint Attributes, CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh;
+            public uint VolumeSerial, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct FILE_ID_DESCRIPTOR { public int Size; public int Type; public long FileId; public long Unused; }   // the id union is 16 bytes
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern SafeFileHandle CreateFile(string name, int access, int share, IntPtr security, int disposition, int flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool GetFileInformationByHandle(SafeFileHandle h, out BY_HANDLE_FILE_INFORMATION info);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern SafeFileHandle OpenFileById(SafeFileHandle hint, ref FILE_ID_DESCRIPTOR id, int access, int share, IntPtr security, int flags);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern int GetFinalPathNameByHandle(SafeFileHandle h, StringBuilder path, int size, int flags);
+
+        const int FILE_READ_ATTRIBUTES = 0x80, SHARE_ALL = 7, OPEN_EXISTING = 3, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+
+        /// <summary>
+        /// The NTFS file ID of a file, 0 if unknown. The file is open only for this call: a handle kept open would stop
+        /// anyone from renaming the folder it is in.
+        /// </summary>
+        public static long FileId(string path)
+        {
+            try
+            {
+                using (var h = CreateFile(path, FILE_READ_ATTRIBUTES, SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero))
+                {
+                    BY_HANDLE_FILE_INFORMATION i;
+                    if (h.IsInvalid || !GetFileInformationByHandle(h, out i)) return 0;
+                    return ((long)i.IndexHigh << 32) | i.IndexLow;
+                }
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>The current path of the file with this ID on the volume of <paramref name="volumeRoot"/>, null if it is gone.</summary>
+        public static string PathOfFileId(string volumeRoot, long id)
+        {
+            try
+            {
+                using (var hint = CreateFile(volumeRoot, 0, SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero))
+                {
+                    if (hint.IsInvalid) return null;
+                    var d = new FILE_ID_DESCRIPTOR { Size = Marshal.SizeOf(typeof(FILE_ID_DESCRIPTOR)), FileId = id };
+                    using (var h = OpenFileById(hint, ref d, FILE_READ_ATTRIBUTES, SHARE_ALL, IntPtr.Zero, 0))
+                    {
+                        if (h.IsInvalid) return null;
+                        var sb = new StringBuilder(1024);
+                        int n = GetFinalPathNameByHandle(h, sb, sb.Capacity, 0);
+                        if (n <= 0 || n >= sb.Capacity) return null;
+                        string p = sb.ToString();
+                        if (p.StartsWith(@"\\?\UNC\")) return @"\\" + p.Substring(8);
+                        return p.StartsWith(@"\\?\") ? p.Substring(4) : p;
+                    }
+                }
+            }
+            catch { return null; }
+        }
 
         [DllImport("shell32.dll")] public static extern UIntPtr SHAppBarMessage(int msg, ref APPBARDATA data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string msg);
