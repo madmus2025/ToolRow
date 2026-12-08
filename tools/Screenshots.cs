@@ -82,6 +82,14 @@ namespace ToolRow
                 Position("float", "start", false, "pos-float.png");
                 MultiMonitor();
                 SettingsShot();
+                MixerShot(true, "mixer.png");
+                BrightnessShot(true, "brightness.png");
+                if (args.Length > 1 && args[1] == "review")
+                {
+                    MixerShot(false, "mixer-light.png");
+                    BrightnessShot(false, "brightness-light.png");
+                    ToolIconSheet();
+                }
                 Console.WriteLine("OK: " + outDir);
                 return 0;
             }
@@ -160,7 +168,7 @@ namespace ToolRow
                 KindItem("Data (D:)"), KindItem("Documents"), KindItem("Budget.xlsx"), Sep(),
                 Link("Browser"), KindItem("example.com"), Link("Mail"), Link("Chat"), Link("Calendar"), Link("Notes"), Link("Writer"), Link("Calculator"), Sep(),
                 Link("Code"), Link("Terminal"), media,
-                Link("Paint"), Link("Maps"), Link("Weather"), Link("Games"), Link("Vault"), Link("Settings"),
+                Link("Paint"), Link("Maps"), Link("Weather"), Link("Games"), Tools.NewMixer(), Tools.Brightness.NewItem(), Link("Settings"),
             };
         }
 
@@ -276,6 +284,113 @@ namespace ToolRow
             }
             Save(d.Canvas, "search.png");
             d.Dispose();
+        }
+
+        /// <summary>The volume mixer open above its icon in the bar, with demo programs.</summary>
+        static void MixerShot(bool dark, string file)
+        {
+            SetTheme(dark);
+            var d = NewDesk(dark, 0, true);
+            int mi = IndexOf(Tools.MixerName);
+            Rectangle bar;
+            var p = DrawDock(d, "bottom", mi, -1, out bar);
+            Rectangle anchor = Offset(p.CellBounds(mi), bar.Location);
+            var apps = new List<KeyValuePair<AudioApp, float>>
+            {
+                new KeyValuePair<AudioApp, float>(new AudioApp { Key = "system", Name = "System sounds", System = true, Volume = 1f }, 0f),
+                new KeyValuePair<AudioApp, float>(new AudioApp { Key = "b", Name = "Browser", ExePath = PathOf("Browser"), Volume = 0.8f }, 0.55f),
+                new KeyValuePair<AudioApp, float>(new AudioApp { Key = "c", Name = "Chat", ExePath = PathOf("Chat"), Volume = 1f, Mute = true }, 0f),
+                new KeyValuePair<AudioApp, float>(new AudioApp { Key = "g", Name = "Games", ExePath = PathOf("Games"), Volume = 0.4f }, 0f),
+                new KeyValuePair<AudioApp, float>(new AudioApp { Key = "m", Name = "Music", ExePath = PathOf("Music"), Volume = 0.66f }, 0.8f),
+            };
+            using (var view = new MixerView(app))
+            {
+                view.SetDemo("Speakers (High Definition Audio)", 1, 0.58f, 0.7f, apps);
+                Size s = view.Measure();
+                view.Size = s;
+                var r = new Rectangle(anchor.Left + (anchor.Width - s.Width) / 2, anchor.Top - S(6) - s.Height, s.Width, s.Height);
+                r.X = Math.Min(r.X, d.W - s.Width - S(8));
+                using (var frame = view.RenderFrame(true, "track", 4)) DrawFlyout(d, frame, r, dark);
+                Crop(d.Canvas, new Rectangle(r.Left - S(120), r.Top - S(24), r.Width + S(240), d.H - (r.Top - S(24))), file);
+            }
+            d.Dispose();
+        }
+
+        /// <summary>The screen brightness open above its icon: three demo screens and the night light.</summary>
+        static void BrightnessShot(bool dark, string file)
+        {
+            SetTheme(dark);
+            var d = NewDesk(dark, 0, true);
+            int bi = IndexOf(Tools.Brightness.Name);
+            Rectangle bar;
+            var p = DrawDock(d, "bottom", bi, -1, out bar);
+            Rectangle anchor = Offset(p.CellBounds(bi), bar.Location);
+            var screens = new List<MonitorInfo>
+            {
+                // what Displays.ReadAll names them: two screens of the same model told apart by where they stand
+                new MonitorInfo { Device = "1", Name = "Monitor 27\"", Detail = "left", Brightness = 60 },
+                new MonitorInfo { Device = "2", Name = "Monitor 27\"", Detail = "right  ·  Main display", Primary = true, Brightness = 75 },
+                new MonitorInfo { Device = "3", Name = "TV", Brightness = -1 },
+            };
+            using (var view = new BrightnessView(app))
+            {
+                view.SetDemo(screens, true);
+                Size s = view.Measure();
+                view.Size = s;
+                var r = new Rectangle(anchor.Left + (anchor.Width - s.Width) / 2, anchor.Top - S(6) - s.Height, s.Width, s.Height);
+                r.X = Math.Min(r.X, d.W - s.Width - S(8));
+                using (var frame = view.RenderFrame(true, "track", 1)) DrawFlyout(d, frame, r, dark);
+                Crop(d.Canvas, new Rectangle(r.Left - S(120), r.Top - S(24), r.Width + S(240), d.H - (r.Top - S(24))), file);
+            }
+            d.Dispose();
+        }
+
+        /// <summary>A tool popup on the desktop: shadow, acrylic, its picture and the thin border.</summary>
+        static void DrawFlyout(Desk d, Bitmap frame, Rectangle r, bool dark)
+        {
+            int rad = S(8);
+            Shadow(d.G, r, rad);
+            using (var path = Theme.RoundRect(r, rad))
+            {
+                var old = d.G.Clip;
+                d.G.SetClip(path);
+                Acrylic(d, r, GlassColor());
+                d.G.DrawImage(frame, r);
+                d.G.Clip = old;
+                using (var pen = new Pen(dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(205, 205, 205))) d.G.DrawPath(pen, path);
+            }
+        }
+
+        /// <summary>
+        /// For checking the tool icons: every state at the bar sizes, on dark and light. Columns: the mixer
+        /// (0-3 waves, muted), the microphone (on, muted, none), brightness, night light (off, on, unavailable), show desktop.
+        /// </summary>
+        static void ToolIconSheet()
+        {
+            int[] sizes = { 16, 20, 24, 32, 48 };
+            const int cols = 13;
+            int cell = S(56), w = cell * cols, h = cell * sizes.Length;
+            using (var bmp = new Bitmap(w * 2, h, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.FromArgb(32, 32, 32));
+                    using (var b = new SolidBrush(Color.FromArgb(238, 238, 238))) g.FillRectangle(b, w, 0, w, h);
+                    for (int side = 0; side < 2; side++)
+                        for (int i = 0; i < sizes.Length; i++)
+                            for (int st = 0; st < cols; st++)
+                            {
+                                int px = S(sizes[i]);
+                                Bitmap ic = st < 5 ? Tools.MixerIcon(px, st < 4 ? st : 3, st == 4)
+                                          : st < 8 ? Tools.MicIcon(px, st == 5 ? 0 : st == 6 ? 1 : -1)
+                                          : st == 8 ? Tools.SunIcon(px)
+                                          : st < 12 ? Tools.MoonIcon(px, st == 9 ? 0 : st == 10 ? 1 : -1)
+                                          : Tools.DesktopIcon(px);
+                                using (ic) g.DrawImage(ic, side * w + st * cell + (cell - px) / 2, i * cell + (cell - px) / 2, px, px);
+                            }
+                }
+                Save(bmp, "tool-icons.png");
+            }
         }
 
         static void Position(string edge, string align, bool dark, string file)

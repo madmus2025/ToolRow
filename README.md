@@ -25,6 +25,8 @@ Not just programs. Anything you can open in Windows fits on the bar:
 - **Folders** and **whole drives**. They open in Explorer, and files dropped onto them are copied there.
 - **Websites (URLs):** drag a link or the address from the browser onto the bar, or right-click → *Add* → *Website (URL) …*
 - **Shortcuts** (`.lnk`, `.url`), including the ones from your old toolbar. ToolRow keeps its own copy, so the icon still works after the original is deleted.
+- **Windows tools** built into ToolRow: the volume mixer, screen brightness, night light, microphone mute,
+  show desktop and the Recycle Bin (see below).
 - **Groups** and **separators** to keep a long bar tidy.
 
 ## Any edge, any screen
@@ -71,6 +73,41 @@ for example your whole set of tools for one project. Drag something onto a group
 
 ![An open group with four apps](docs/screenshots/group.png)
 
+## Volume mixer
+
+A volume mixer in the style of Windows 11, right on the bar: right-click → *Add* → *Windows tool* → *Volume mixer*. A click on its icon opens it.
+
+![The volume mixer above its icon in the bar](docs/screenshots/mixer.png)
+
+- The output device on top, below it every program that plays sound, each with its own slider and mute button.
+  The light part of a slider shows what is playing right now.
+- Click the device name to switch to another output device (speakers, headphones, monitor …).
+- Mouse wheel over a row: 2 % per notch. The arrow keys change the device volume, M mutes it, Esc closes.
+- Two copies of one program (say, two portable Thunderbirds) are told apart by their folder.
+- On the bar the icon shows the volume. The mouse wheel over it changes the volume, a middle click mutes.
+- The buttons at the top open the Windows sound settings and the classic Windows mixer.
+- Also from the search (type `volume` or `mixer`) or with `ToolRow.exe /mixer`, for example on a mouse button or a hotkey.
+
+## More Windows tools
+
+Right-click → *Add* → *Windows tool*, or type their name in the search (Ctrl+Enter puts them on the bar).
+The tooltip of each icon shows how things stand: the brightness, on or off, muted, how full the Recycle Bin is.
+
+![The screen brightness above its icon in the bar](docs/screenshots/brightness.png)
+
+- **Screen brightness:** a slider for each monitor, left to right as they stand. External monitors are set over DDC/CI,
+  the same setting as the monitor's own buttons, the screen of a laptop the way Windows does it. A monitor that can't be set
+  (DDC/CI switched off in its menu, a TV) says so. Mouse wheel over a row: 5 % per notch, anywhere else in the popup
+  or over the icon on the bar: all screens at once. The night light switch sits below.
+- **Night light:** a click turns the Windows night light on or off, the moon turns amber while it is on.
+  If night light was never set up, the click opens its Windows settings.
+- **Microphone:** a click mutes every microphone, so a call app that uses another microphone than the Windows default goes quiet too.
+  The next click turns back on the ones ToolRow muted. The icon is crossed out while muted, and the mouse wheel changes
+  the recording level of the default microphone.
+- **Show desktop:** minimizes all windows, the next click brings them back (like Win+D).
+- **Recycle Bin:** shows whether it is empty or full. A click opens it, files dropped onto it go into it (as in Explorer),
+  and its right-click menu empties it (Windows asks first).
+
 ## Quick search
 
 **Ctrl+Alt+Space** (or a click on the tray icon) opens a search in the middle of the screen.
@@ -92,7 +129,8 @@ for example your whole set of tools for one project. Drag something onto a group
 | Click | Open the program, file, folder, drive or website |
 | Shift + click | Run as administrator |
 | Ctrl + click | Open the location in Explorer |
-| Middle click | Open (on a group: launch all) |
+| Middle click | Open (on a group: launch all, on the volume mixer: mute) |
+| Mouse wheel over the volume mixer, microphone or screen brightness | Volume, recording level or brightness up or down |
 | Right-click | Menu: rename, edit, remove, group, separator, settings … |
 | Hover | Shows the name |
 
@@ -128,6 +166,8 @@ The language starts on *Automatic* and follows the Windows display language.
 ## Command line
 
 - `ToolRow.exe /search` opens the search (starting ToolRow if needed), handy for a mouse button or a launcher.
+- `ToolRow.exe /mixer` opens the volume mixer (starting ToolRow if needed), or closes it when it is open. `/brightness` does the same
+  for the screen brightness. `/mic`, `/nightlight`, `/desktop` and `/recyclebin` do what a click on their icon does.
 - `ToolRow.exe /exit` closes ToolRow cleanly.
 
 ## Download and first start

@@ -13,7 +13,7 @@ using Timer = System.Windows.Forms.Timer;
 namespace ToolRow
 {
     /// <summary>Central controller: owns the data, the bar, menus, search and all actions.</summary>
-    public class App
+    public partial class App
     {
         public const string DragFormat = "ToolRow.Item";
         public static readonly string[] HotkeyKeys = { "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+S", "Win+Alt+Space", "" };
@@ -44,7 +44,7 @@ namespace ToolRow
         NotifyIcon tray;
         ContextMenuStrip trayMenu, currentMenu;
         FileSystemWatcher watcher;
-        Timer saveTimer, reloadTimer, loadRetryTimer;
+        Timer saveTimer, reloadTimer, loadRetryTimer, toolTimer;
         bool savePending, cleanedUp;
         // true while items.json could not be read: the empty bar must never be saved over the real one
         bool itemsBlocked, saveAfterStart;
@@ -59,7 +59,7 @@ namespace ToolRow
 
         // ================================================================= startup
 
-        public void Start(string[] args, EventWaitHandle searchSignal, EventWaitHandle exitSignal)
+        public void Start(string[] args, EventWaitHandle searchSignal, EventWaitHandle exitSignal, EventWaitHandle[] toolSignals)
         {
             Current = this;
             NoteExeId();
@@ -127,8 +127,12 @@ namespace ToolRow
             if (saveAfterStart) ScheduleSave();
 
             CreateTray();
+            ToolTick();
             PrefetchIcons();
             Dock.ApplySettings();
+            toolTimer = new Timer { Interval = 1000 };
+            toolTimer.Tick += delegate { ToolTick(); };
+            toolTimer.Start();
             RegisterHotkey();
             PrefetchTargets();
             if (Settings.SearchApps) Catalog.RefreshIfOld();
@@ -139,18 +143,24 @@ namespace ToolRow
 
             var t = new Thread(() =>
             {
-                var handles = new WaitHandle[] { searchSignal, exitSignal };
+                var handles = new List<WaitHandle> { searchSignal, exitSignal };
+                handles.AddRange(toolSignals);
                 while (true)
                 {
-                    int which = WaitHandle.WaitAny(handles);
+                    int which = WaitHandle.WaitAny(handles.ToArray());
                     if (which == 0) Post(ShowSearch);
+                    else if (which >= 2) { var tool = Tools.All[which - 2]; Post(() => CommandTool(tool)); }
                     else { Post(Exit); return; }
                 }
             }) { IsBackground = true };
             t.Start();
 
             if (firstRunMsg != null) Notify(firstRunMsg, ToolTipIcon.Info);
-            foreach (var a in args) if (a.Equals("/search", StringComparison.OrdinalIgnoreCase)) ShowSearch();
+            foreach (var a in args)
+            {
+                if (a.Equals("/search", StringComparison.OrdinalIgnoreCase)) ShowSearch();
+                else if (ToolOfArg(a) != null) CommandTool(ToolOfArg(a));
+            }
         }
 
         Icon LoadAppIcon()
@@ -424,6 +434,7 @@ namespace ToolRow
             it.Launches++;
             it.LastLaunch = DateTime.UtcNow.Ticks;
             ScheduleSave();
+            if (Tools.IsTool(it)) { RunTool(Tools.Of(it), it, Rectangle.Empty); return; }
             string path = FullPath(it);
             var psi = new ProcessStartInfo(path) { UseShellExecute = true };
             string args = JoinArgs(it.Args, extraArgs);
@@ -438,7 +449,7 @@ namespace ToolRow
         public void LaunchAll(DockItem group)
         {
             if (group == null || group.Children == null) return;
-            foreach (var c in group.Children) if (c.IsLink) Launch(c, false);
+            foreach (var c in group.Children) if (c.IsLink && !Tools.IsTool(c)) Launch(c, false);
         }
 
         static string CannotStart(string name)
@@ -516,6 +527,7 @@ namespace ToolRow
 
         public void OpenWith(DockItem it, string[] files, string url)
         {
+            if (Tools.IsTool(it)) return;
             var parts = new List<string>();
             if (files != null) foreach (var f in files) parts.Add("\"" + f + "\"");
             if (url != null) parts.Add("\"" + url + "\"");
@@ -539,6 +551,7 @@ namespace ToolRow
 
         public void CopyTo(DockItem it, string[] files)
         {
+            if (Tools.IsTool(it)) return;
             string full = FullPath(it);
             TargetInfo ti = IconCache.GetTarget(full) ?? IconCache.ResolveNow(full);
             if (ti == null || !ti.IsFolder || string.IsNullOrEmpty(ti.Target)) return;
@@ -570,6 +583,9 @@ namespace ToolRow
                     break;
                 case DropMode.CopyTo:
                     if (d.Target != null && d.Files != null) CopyTo(d.Target, d.Files);
+                    break;
+                case DropMode.Recycle:
+                    RecycleFiles(d.Files);
                     break;
             }
             if (Popup != null && Popup.Spring) ClosePopup();
@@ -1005,6 +1021,7 @@ namespace ToolRow
                 SaveSettings();
                 RegisterHotkey();
                 ClosePopup();
+                CloseFlyout();
                 Dock.ApplySettings();
                 PrefetchIcons();
                 if (Settings.SearchApps) Catalog.RefreshIfOld();
@@ -1080,6 +1097,7 @@ namespace ToolRow
             Settings.Visible = !Settings.Visible;
             SaveSettings();
             ClosePopup();
+            CloseFlyout();
             Dock.ApplySettings();
         }
 
@@ -1108,7 +1126,8 @@ namespace ToolRow
             List<DockItem> list = container != null ? container.Children : Store.Items;
             int insertAt = it != null ? list.IndexOf(it) + 1 : list.Count;
 
-            if (it != null && it.IsLink)
+            if (Tools.IsTool(it)) AddToolItems(m, it, container, anchor);
+            else if (it != null && it.IsLink)
             {
                 var open = MI(L.T("Öffnen", "Open"), () => Launch(it, false));
                 open.Font = new Font(m.Font, FontStyle.Bold);
@@ -1121,14 +1140,7 @@ namespace ToolRow
                 items.Add(MI(L.T("Umbenennen …", "Rename …"), () => Rename(it)));
                 items.Add(MI(L.T("Bearbeiten …", "Edit …"), () => Edit(it)));
                 if (isFile) items.Add(MI(L.T("Windows-Eigenschaften …", "Windows properties …"), () => Shell.ShowProperties(full)));
-                var mv = new ToolStripMenuItem(L.T("In Gruppe verschieben", "Move to group"));
-                foreach (var g in Store.Items)
-                    if (g.IsGroup && g != container) mv.DropDownItems.Add(MI(g.Name, () => MoveItem(it, g.Children, g, g.Children.Count)));
-                if (mv.DropDownItems.Count > 0) mv.DropDownItems.Add(new ToolStripSeparator());
-                mv.DropDownItems.Add(MI(L.T("Neue Gruppe …", "New group …"), () => NewGroupWith(it)));
-                if (container != null)
-                    mv.DropDownItems.Add(MI(L.T("Aus der Gruppe herausnehmen", "Take out of the group"), () => MoveItem(it, Store.Items, null, Store.Items.IndexOf(container) + 1)));
-                items.Add(mv);
+                items.Add(MoveToGroupMenu(it, container));
                 items.Add(new ToolStripSeparator());
                 items.Add(MI(L.T("Aus der Leiste entfernen", "Remove from the bar"), () => Remove(it)));
             }
@@ -1155,6 +1167,18 @@ namespace ToolRow
             m.Show(screenPt);
         }
 
+        ToolStripMenuItem MoveToGroupMenu(DockItem it, DockItem container)
+        {
+            var mv = new ToolStripMenuItem(L.T("In Gruppe verschieben", "Move to group"));
+            foreach (var g in Store.Items)
+                if (g.IsGroup && g != container) mv.DropDownItems.Add(MI(g.Name, () => MoveItem(it, g.Children, g, g.Children.Count)));
+            if (mv.DropDownItems.Count > 0) mv.DropDownItems.Add(new ToolStripSeparator());
+            mv.DropDownItems.Add(MI(L.T("Neue Gruppe …", "New group …"), () => NewGroupWith(it)));
+            if (container != null)
+                mv.DropDownItems.Add(MI(L.T("Aus der Gruppe herausnehmen", "Take out of the group"), () => MoveItem(it, Store.Items, null, Store.Items.IndexOf(container) + 1)));
+            return mv;
+        }
+
         void AddGeneralItems(ToolStripItemCollection items, List<DockItem> list, DockItem container, int insertAt)
         {
             var add = new ToolStripMenuItem(L.T("Hinzufügen", "Add"));
@@ -1162,6 +1186,7 @@ namespace ToolRow
             add.DropDownItems.Add(MI(L.T("Ordner oder Laufwerk …", "Folder or drive …"), () => AddFolderDialog(list, insertAt)));
             add.DropDownItems.Add(MI(L.T("Webseite (URL) …", "Website (URL) …"), () => AddUrlDialog(list, insertAt)));
             add.DropDownItems.Add(MI(L.T("Installierte App (über die Suche) …", "Installed app (via search) …"), ShowSearch));
+            add.DropDownItems.Add(AddToolMenu(list, insertAt));
             add.DropDownItems.Add(new ToolStripSeparator());
             add.DropDownItems.Add(MI(L.T("Trennlinie", "Separator"), () => AddSeparator(list, insertAt)));
             if (container == null) add.DropDownItems.Add(MI(L.T("Neue Gruppe …", "New group …"), () => NewGroup(insertAt)));
@@ -1245,17 +1270,22 @@ namespace ToolRow
             bool created;
             var mutex = new Mutex(true, @"Local\ToolRow.SingleInstance", out created);
             bool exit = Array.Exists(args, a => a.Equals("/exit", StringComparison.OrdinalIgnoreCase));
+            ToolInfo tool = null;
+            foreach (var a in args) if (App.ToolOfArg(a) != null) tool = App.ToolOfArg(a);
             if (!created)
             {
-                // already running: "/exit" ends it, anything else opens its search.
+                // already running: "/exit" ends it, "/mixer", "/mic" … run that tool, anything else opens its search.
                 // Hand our foreground right to it, so the search window really gets the keyboard focus.
                 Native.AllowSetForegroundWindow(-1);
-                try { using (var ev = EventWaitHandle.OpenExisting(exit ? @"Local\ToolRow.Exit" : @"Local\ToolRow.ShowSearch")) ev.Set(); } catch { }
+                string name = exit ? @"Local\ToolRow.Exit" : tool != null ? App.SignalName(tool) : @"Local\ToolRow.ShowSearch";
+                try { using (var ev = EventWaitHandle.OpenExisting(name)) ev.Set(); } catch { }
                 return;
             }
             if (exit) return;
             var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ToolRow.ShowSearch");
             var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ToolRow.Exit");
+            var toolSignals = new EventWaitHandle[Tools.All.Length];
+            for (int i = 0; i < toolSignals.Length; i++) toolSignals[i] = new EventWaitHandle(false, EventResetMode.AutoReset, App.SignalName(Tools.All[i]));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -1267,7 +1297,7 @@ namespace ToolRow
                 if (App.Current != null) App.Current.Cleanup();
             };
             var app = new App();
-            app.Start(args, signal, exitSignal);
+            app.Start(args, signal, exitSignal, toolSignals);
             Application.Run();
             GC.KeepAlive(mutex);
         }

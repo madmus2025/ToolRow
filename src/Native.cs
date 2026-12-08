@@ -318,10 +318,25 @@ namespace ToolRow
             return -1;
         }
 
-        /// <summary>Loads the shell icon of a path (file, .lnk, folder, URL or shell:AppsFolder item) at exactly px x px.</summary>
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct SHSTOCKICONINFO
+        {
+            public int cbSize; public IntPtr hIcon; public int iSysImageIndex; public int iIcon;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szPath;
+        }
+        [DllImport("shell32.dll")] static extern int SHGetStockIconInfo(int siid, uint flags, ref SHSTOCKICONINFO info);
+
+        /// <summary>Loads the shell icon of a path (file, .lnk, folder, URL or shell:AppsFolder item) at exactly px x px.
+        /// "stock:31" is one of Windows' own icons (SHSTOCKICONID; 31/32: Recycle Bin empty/full).</summary>
         public static Bitmap LoadIcon(string path, int px)
         {
-            int idx = SysIconIndex(path);
+            int idx = -1, siid;
+            if (path.StartsWith("stock:", StringComparison.Ordinal) && int.TryParse(path.Substring(6), out siid))
+            {
+                var si = new SHSTOCKICONINFO { cbSize = Marshal.SizeOf(typeof(SHSTOCKICONINFO)) };
+                if (SHGetStockIconInfo(siid, 0x4000 /* SHGSI_SYSICONINDEX */, ref si) == 0) idx = si.iSysImageIndex;
+            }
+            else idx = SysIconIndex(path);
             if (idx < 0) return null;
             int small = Native.GetSystemMetrics(49), large = Native.GetSystemMetrics(11);
             int which = px <= small ? SHIL_SMALL : px <= large ? SHIL_LARGE : px <= 48 ? SHIL_EXTRALARGE : SHIL_JUMBO;
@@ -472,6 +487,45 @@ namespace ToolRow
         {
             var op = new SHFILEOPSTRUCT { wFunc = 2, pFrom = string.Join("\0", files) + "\0", pTo = destDir + "\0", fFlags = 0x40 };
             SHFileOperation(ref op);
+        }
+
+        /// <summary>
+        /// Moves files into the Recycle Bin, like dragging them onto it in Explorer: no question, but a warning
+        /// when a file cannot go there and would be deleted for good (too big, on a network drive).
+        /// </summary>
+        public static void RecycleFiles(string[] files)
+        {
+            const short FO_DELETE = 3, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_WANTNUKEWARNING = 0x4000;
+            var op = new SHFILEOPSTRUCT { wFunc = FO_DELETE, pFrom = string.Join("\0", files) + "\0", fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING };
+            SHFileOperation(ref op);
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct SHQUERYRBINFO { public int cbSize; public long i64Size; public long i64NumItems; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHQueryRecycleBin(string root, ref SHQUERYRBINFO info);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHEmptyRecycleBin(IntPtr hwnd, string root, uint flags);
+
+        /// <summary>Items and bytes in the Recycle Bins of all drives. Looks at every drive, so not on the UI thread.</summary>
+        public static bool QueryRecycleBin(out long items, out long bytes)
+        {
+            var q = new SHQUERYRBINFO { cbSize = Marshal.SizeOf(typeof(SHQUERYRBINFO)) };
+            bool ok = SHQueryRecycleBin(null, ref q) == 0;
+            items = q.i64NumItems; bytes = q.i64Size;
+            return ok;
+        }
+
+        /// <summary>Empties the Recycle Bin; Windows asks first, as on the desktop.</summary>
+        public static void EmptyRecycleBin(IntPtr owner)
+        {
+            SHEmptyRecycleBin(owner, null, 0);
+        }
+
+        /// <summary>Shows the desktop, or brings the windows back, like Win+D.</summary>
+        public static void ToggleDesktop()
+        {
+            Type t = Type.GetTypeFromProgID("Shell.Application");
+            object shell = Activator.CreateInstance(t);
+            try { t.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, shell, null); }
+            finally { Marshal.ReleaseComObject(shell); }
         }
     }
 

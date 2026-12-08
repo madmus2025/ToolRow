@@ -25,6 +25,8 @@ Nicht nur Programme. Alles, was sich unter Windows öffnen lässt, passt in die 
 - **Ordner** und **ganze Laufwerke**. Sie öffnen sich im Explorer, und Dateien, die man darauf zieht, werden dorthin kopiert.
 - **Webseiten (URLs):** einen Link oder die Adresse aus dem Browser in die Leiste ziehen, oder Rechtsklick → *Hinzufügen* → *Webseite (URL) …*
 - **Verknüpfungen** (`.lnk`, `.url`), auch die aus der alten Symbolleiste. ToolRow legt eine eigene Kopie an, das Icon funktioniert also auch dann noch, wenn das Original gelöscht ist.
+- **Windows-Werkzeuge**, die in ToolRow eingebaut sind: Lautstärkemixer, Bildschirmhelligkeit, Nachtmodus, Mikrofon stumm,
+  Desktop anzeigen und den Papierkorb (siehe unten).
 - **Gruppen** und **Trennlinien**, damit auch eine lange Leiste übersichtlich bleibt.
 
 ## Jeder Rand, jeder Bildschirm
@@ -71,6 +73,41 @@ zum Beispiel alle Werkzeuge für ein Projekt. Zieht man etwas auf eine Gruppe un
 
 ![Eine geöffnete Gruppe mit vier Apps](docs/screenshots/group.png)
 
+## Lautstärkemixer
+
+Ein Lautstärkemixer im Stil von Windows 11, direkt in der Leiste: Rechtsklick → *Hinzufügen* → *Windows-Werkzeug* → *Lautstärkemixer*. Ein Klick auf sein Icon öffnet ihn.
+
+![Der Lautstärkemixer über seinem Icon in der Leiste](docs/screenshots/mixer.png)
+
+- Oben das Ausgabegerät, darunter jedes Programm, das Ton abspielt, jeweils mit eigenem Regler und Stumm-Taste.
+  Der helle Teil eines Reglers zeigt, was gerade spielt.
+- Ein Klick auf den Gerätenamen wechselt das Ausgabegerät (Lautsprecher, Kopfhörer, Monitor …).
+- Mausrad über einer Zeile: 2 % pro Raste. Die Pfeiltasten ändern die Lautstärke des Geräts, M schaltet es stumm, Esc schließt.
+- Zwei Kopien eines Programms (etwa zwei portable Thunderbirds) unterscheidet der Mixer an ihrem Ordner.
+- In der Leiste zeigt das Icon die Lautstärke. Das Mausrad darüber ändert sie, ein Mittelklick schaltet stumm.
+- Die Knöpfe oben öffnen die Soundeinstellungen und den klassischen Mixer von Windows.
+- Auch über die Suche (`Lautstärke` oder `Mixer` tippen) oder mit `ToolRow.exe /mixer`, etwa auf einer Maustaste oder einem Tastenkürzel.
+
+## Weitere Windows-Werkzeuge
+
+Rechtsklick → *Hinzufügen* → *Windows-Werkzeug*, oder den Namen in die Suche tippen (Strg+Enter legt sie in die Leiste).
+Der Tooltip jedes Icons zeigt den Stand: die Helligkeit, an oder aus, stumm, wie voll der Papierkorb ist.
+
+![Die Bildschirmhelligkeit über ihrem Icon in der Leiste](docs/screenshots/brightness.png)
+
+- **Bildschirmhelligkeit:** ein Regler für jeden Monitor, von links nach rechts, wie sie stehen. Externe Monitore stellt ToolRow über DDC/CI ein,
+  also dieselbe Einstellung wie mit den Tasten am Monitor, den Bildschirm eines Laptops so wie Windows. Ein Monitor, der sich nicht einstellen lässt
+  (DDC/CI im Monitormenü aus, ein Fernseher), sagt das. Mausrad über einer Zeile: 5 % pro Raste, sonst im Fenster
+  oder über dem Icon in der Leiste: alle Bildschirme zugleich. Darunter sitzt der Schalter für den Nachtmodus.
+- **Nachtmodus:** Ein Klick schaltet das Nachtlicht von Windows ein oder aus, der Mond wird bernsteinfarben, solange es an ist.
+  Wurde der Nachtmodus nie eingerichtet, öffnet der Klick seine Einstellungen in Windows.
+- **Mikrofon:** Ein Klick schaltet alle Mikrofone stumm, also auch eines, das ein Telefonie-Programm statt des Windows-Standards nutzt.
+  Der nächste Klick schaltet die wieder ein, die ToolRow stumm geschaltet hat. Solange es stumm ist, ist das Icon durchgestrichen,
+  und das Mausrad ändert den Aufnahmepegel des Standard-Mikrofons.
+- **Desktop anzeigen:** minimiert alle Fenster, der nächste Klick holt sie zurück (wie Win+D).
+- **Papierkorb:** zeigt, ob er leer oder voll ist. Ein Klick öffnet ihn, Dateien, die man darauf zieht, landen darin (wie im Explorer),
+  und sein Rechtsklick-Menü leert ihn (Windows fragt vorher).
+
 ## Schnellsuche
 
 **Strg+Alt+Leertaste** (oder Klick auf das Tray-Icon) öffnet eine Suche in der Bildschirmmitte.
@@ -92,7 +129,8 @@ zum Beispiel alle Werkzeuge für ein Projekt. Zieht man etwas auf eine Gruppe un
 | Klick | Programm, Datei, Ordner, Laufwerk oder Webseite öffnen |
 | Umschalt + Klick | Als Administrator ausführen |
 | Strg + Klick | Speicherort im Explorer öffnen |
-| Mittlere Maustaste | Öffnen (bei einer Gruppe: alle starten) |
+| Mittlere Maustaste | Öffnen (bei einer Gruppe: alle starten, beim Lautstärkemixer: stumm) |
+| Mausrad über Lautstärkemixer, Mikrofon oder Bildschirmhelligkeit | Lautstärke, Aufnahmepegel oder Helligkeit ändern |
 | Rechtsklick | Menü: umbenennen, bearbeiten, entfernen, Gruppe, Trennlinie, Einstellungen … |
 | Maus über einem Icon | Name wird eingeblendet |
 
@@ -126,6 +164,8 @@ Die Sprache steht auf *Automatisch* und folgt der Anzeigesprache von Windows.
 ## Befehlszeile
 
 - `ToolRow.exe /search` öffnet die Suche (startet ToolRow bei Bedarf), praktisch für eine Maustaste oder einen Launcher.
+- `ToolRow.exe /mixer` öffnet den Lautstärkemixer (startet ToolRow bei Bedarf), oder schließt ihn, wenn er offen ist. `/brightness` macht dasselbe
+  für die Bildschirmhelligkeit. `/mic`, `/nightlight`, `/desktop` und `/recyclebin` tun, was ein Klick auf ihr Icon tut.
 - `ToolRow.exe /exit` beendet ToolRow sauber.
 
 ## Download und erster Start

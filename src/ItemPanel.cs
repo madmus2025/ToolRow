@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace ToolRow
 {
-    public enum DropMode { None, Insert, Into, OpenWith, CopyTo, MakeGroup }
+    public enum DropMode { None, Insert, Into, OpenWith, CopyTo, MakeGroup, Recycle }
 
     public class DropInfo
     {
@@ -386,6 +386,7 @@ namespace ToolRow
             {
                 DockItem it = press >= 0 ? cells[press].Item : null;
                 if (it == null || !it.IsGroup) app.ClosePopup();
+                if (!Tools.HasPopup(it)) app.CloseFlyout();
             }
             if (e.Button == MouseButtons.Left && GripSize > 0 && press < 0 && !ListMode)
             {
@@ -459,6 +460,15 @@ namespace ToolRow
             {
                 if (item.IsGroup) { app.ToggleGroupPopup(item, RectangleToScreen(cells[idx].R)); return; }
                 if (!item.IsLink) return;
+                if (Tools.IsTool(item))
+                {
+                    // from a group list: the list closes first, then the tool opens at the group's icon
+                    if (ListMode) { app.ClosePopupSoon(); app.Post(() => app.ClickTool(item, Rectangle.Empty)); return; }
+                    if (!Tools.HasPopup(item)) Flash(idx);
+                    app.ClickTool(item, RectangleToScreen(cells[idx].R));
+                    if (ShowsState(item)) RefreshHint(idx);
+                    return;
+                }
                 Keys mods = ModifierKeys;
                 if ((mods & Keys.Control) != 0) app.OpenLocation(item);
                 else { Flash(idx); app.Launch(item, (mods & Keys.Shift) != 0); }
@@ -466,12 +476,65 @@ namespace ToolRow
             }
             else if (e.Button == MouseButtons.Middle)
             {
-                if (item.IsGroup) app.LaunchAll(item);
+                if (Tools.IsMixer(item)) { app.ToggleMasterMute(); RefreshHint(idx); }
+                else if (Tools.IsTool(item))
+                {
+                    if (ListMode) { app.ClosePopupSoon(); app.Post(() => app.ClickTool(item, Rectangle.Empty)); return; }
+                    app.ClickTool(item, RectangleToScreen(cells[idx].R));
+                    if (ShowsState(item)) RefreshHint(idx);
+                }
+                else if (item.IsGroup) app.LaunchAll(item);
                 else if (item.IsLink) { Flash(idx); app.Launch(item, false); }
             }
         }
 
         void Flash(int i) { flash = i; flashTimer.Stop(); flashTimer.Start(); Invalidate(); }
+
+        int wheel;
+
+        /// <summary>
+        /// The wheel over a tool icon: the volume mixer and the microphone change their volume (2 % per notch like
+        /// Windows), the screen brightness all screens (5 %).
+        /// </summary>
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            int idx = HitIndex(e.Location);
+            ToolInfo t = idx >= 0 ? Tools.Of(cells[idx].Item) : null;
+            if (t != Tools.Mixer && t != Tools.Mic && t != Tools.Brightness) { wheel = 0; return; }
+            wheel += e.Delta;
+            int notches = wheel / 120;
+            if (notches == 0) return;
+            wheel -= notches * 120;
+            app.ToolWheel(t, notches);
+            RefreshHint(idx);
+        }
+
+        /// <summary>Tools whose tooltip shows what a click just changed (on / muted).</summary>
+        static bool ShowsState(DockItem it) { var t = Tools.Of(it); return t == Tools.Mic || t == Tools.Night; }
+
+        /// <summary>A tool's state was read in the background: show it in the tooltip of the icon under the mouse.</summary>
+        public void RefreshHint()
+        {
+            if (!ListMode && !dragging && hover >= 0 && hover < cells.Count && app.Hint.Visible) RefreshHint(hover);
+        }
+
+        /// <summary>Shows the tooltip of an icon right away with its current text (the mixer shows the volume in it).</summary>
+        void RefreshHint(int idx)
+        {
+            if (ListMode || idx < 0 || idx >= cells.Count) return;
+            hintTimer.Stop();
+            app.Hint.ShowAt(HoverText(cells[idx].Item), RectangleToScreen(cells[idx].R), null);
+        }
+
+        /// <summary>Where an item sits on screen: its own icon, or the icon of the group it is in. Empty if not on the bar.</summary>
+        internal Rectangle ScreenRectOf(DockItem it)
+        {
+            if (it == null || !IsHandleCreated || !Visible) return Rectangle.Empty;
+            foreach (var c in cells)
+                if (c.Item == it || (c.Item.IsGroup && c.Item.Children != null && c.Item.Children.Contains(it))) return RectangleToScreen(c.R);
+            return Rectangle.Empty;
+        }
 
         protected override void OnMouseLeave(EventArgs e)
         {
@@ -501,6 +564,12 @@ namespace ToolRow
 
         internal static string HoverText(DockItem it)
         {
+            ToolInfo tool = Tools.Of(it);
+            if (tool != null && App.Current != null)
+            {
+                string state = App.Current.ToolState(tool);
+                return state == null ? (it.Name ?? "") : (it.Name ?? "") + "  ·  " + state;
+            }
             if (!it.IsGroup) return it.Name ?? "";
             int n = it.Children == null ? 0 : it.Children.Count;
             return (it.Name ?? L.T("Gruppe", "Group")) + "  ·  " + n + L.T(" Elemente", n == 1 ? " item" : " items");
@@ -536,6 +605,9 @@ namespace ToolRow
             lastData = null;
             app.Hint.HideHint();
             Invalidate();
+            // ToolRow moves the files itself. Reporting "moved" would make Explorer delete the originals too (its
+            // "unoptimized move"), so the drag source hears "copied" and leaves its files alone.
+            if (info.Mode == DropMode.Recycle) e.Effect = (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             if (info.Mode == DropMode.None) return;
             app.Post(() => app.HandleDrop(info));
         }
@@ -645,7 +717,8 @@ namespace ToolRow
                         double rel = (ListMode || Vertical) ? (pt.Y - c.R.Y) / (double)c.R.Height : (pt.X - c.R.X) / (double)c.R.Width;
                         bool center = !c.Item.IsSep && c.Item != dragged && rel > 0.22 && rel < 0.78;
                         if (center && c.Item.IsGroup && !(internalDrag && dragged.IsGroup)) { mode = DropMode.Into; target = hit; }
-                        else if (center && c.Item.IsLink)
+                        else if (center && !internalDrag && cFiles != null && Tools.Of(c.Item) == Tools.Bin) { mode = DropMode.Recycle; target = hit; }
+                        else if (center && c.Item.IsLink && (internalDrag || !Tools.IsTool(c.Item)))
                         {
                             if (internalDrag)
                             {
@@ -676,7 +749,8 @@ namespace ToolRow
             if (mode != DropMode.None)
             {
                 if (internalDrag) eff = DragDropEffects.Move;
-                else eff = Pick(e.AllowedEffect, (mode == DropMode.Insert || mode == DropMode.Into) ? DragDropEffects.Link : DragDropEffects.Copy);
+                else eff = Pick(e.AllowedEffect, (mode == DropMode.Insert || mode == DropMode.Into) ? DragDropEffects.Link
+                    : mode == DropMode.Recycle ? DragDropEffects.Move : DragDropEffects.Copy);
                 if (eff == DragDropEffects.None) mode = DropMode.None;
             }
             e.Effect = eff;
@@ -718,6 +792,7 @@ namespace ToolRow
                 case DropMode.Into: text = L.T("In Gruppe " + L.Q(t.Name) + " legen", "Put into group " + L.Q(t.Name)); break;
                 case DropMode.OpenWith: text = L.T("Öffnen mit ", "Open with ") + t.Name; break;
                 case DropMode.CopyTo: text = L.T("Kopieren nach ", "Copy to ") + t.Name; break;
+                case DropMode.Recycle: text = L.T("In den Papierkorb verschieben", "Move to the Recycle Bin"); break;
                 case DropMode.MakeGroup: text = L.T("Gruppe bilden mit ", "Make a group with ") + t.Name; break;
                 case DropMode.Insert:
                     if (!internalDrag) text = AddHint(Group);

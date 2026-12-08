@@ -20,7 +20,8 @@ namespace ToolRow
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            TopMost = true;
+            // topmost only through WS_EX_TOPMOST (CreateParams), not the TopMost property: with that property
+            // WinForms focuses the form whenever it is shown, which would activate the bar despite WS_EX_NOACTIVATE
             Text = "ToolRow";
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.Black;
@@ -254,7 +255,7 @@ namespace ToolRow
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            TopMost = true;
+            TopMost = !spring;              // a spring-loaded list must not take the focus (see DockForm)
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
             Text = group.Name;
@@ -293,24 +294,7 @@ namespace ToolRow
 
         public void Relayout()
         {
-            Size s = Panel.MeasureList();
-            Screen scr = Screen.FromRectangle(anchor);
-            Rectangle wa = scr.WorkingArea, b = scr.Bounds;
-            int gap = app.S(6), x, y;
-            string e = app.Settings.Edge;
-            if (e == "left") { x = anchor.Right + gap; y = anchor.Top; }
-            else if (e == "right") { x = anchor.Left - gap - s.Width; y = anchor.Top; }
-            else if (e == "top") { x = anchor.Left + (anchor.Width - s.Width) / 2; y = anchor.Bottom + gap; }
-            else
-            {
-                x = anchor.Left + (anchor.Width - s.Width) / 2;
-                y = anchor.Top - gap - s.Height;
-                if (y < wa.Top) y = anchor.Bottom + gap;
-            }
-            s.Height = Math.Min(s.Height, wa.Height - 2 * gap);
-            x = Math.Max(b.Left + gap, Math.Min(x, b.Right - s.Width - gap));
-            y = Math.Max(b.Top + gap, Math.Min(y, b.Bottom - s.Height - gap));
-            Bounds = new Rectangle(x, y, s.Width, s.Height);
+            Bounds = PopupPlacement.Place(app, anchor, Panel.MeasureList());
             Panel.DoLayout();
         }
 
@@ -352,7 +336,8 @@ namespace ToolRow
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            TopMost = true;
+            // no TopMost property (see DockForm): WinForms would focus the tooltip on every Show, which deactivated
+            // an open mixer or group list as soon as a tooltip appeared; WS_EX_TOPMOST and ShowAt keep it on top
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         }

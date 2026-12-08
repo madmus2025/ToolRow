@@ -19,6 +19,7 @@ namespace ToolRow
             public string Title, Sub, Icon, Glyph;
             public DockItem Item; public AppEntry Entry;
             public string Url, OpenPath, Calc;
+            public ToolInfo Tool;
             public int Score;
         }
 
@@ -164,12 +165,28 @@ namespace ToolRow
                     res.Add(new Result { Title = q, Sub = L.T("Webseite öffnen", "Open website"), Url = q.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + q : q, Icon = "https://x", Score = 40000 });
                 if (Regex.IsMatch(q, @"^([a-zA-Z]:\\|\\\\)"))
                     res.Add(new Result { Title = q, Sub = L.T("Pfad öffnen", "Open path"), OpenPath = q, Glyph = "", Score = 40000 });
+                var toolsOnBar = new HashSet<ToolInfo>();
                 foreach (var kv in links)
                 {
+                    ToolInfo tool = Tools.Of(kv.Key);
+                    if (tool != null) toolsOnBar.Add(tool);
                     int s = Score(kv.Key.Name, q);
+                    if (s <= 0 && tool != null) s = ToolScore(tool, q);
                     if (s <= 0) continue;
                     res.Add(FromItem(kv.Key, kv.Value, s + 150 + Math.Min(200, kv.Key.Launches * 10)));
                     if (kv.Key.Name != null) seen.Add(kv.Key.Name);
+                }
+                // the tools that are not on the bar: found all the same, Ctrl+Enter puts them there
+                foreach (var tool in Tools.All)
+                {
+                    if (toolsOnBar.Contains(tool)) continue;
+                    int s = ToolScore(tool, q);
+                    if (s >= 500)       // no loose letter matches: six tools would otherwise turn up for almost anything
+                        res.Add(new Result
+                        {
+                            Title = tool.Name, Tool = tool, Icon = tool.Path, Score = s + 100,
+                            Sub = L.T("In ToolRow eingebaut · Strg+Enter = zur Leiste hinzufügen", "Built into ToolRow · Ctrl+Enter = add to the bar")
+                        });
                 }
                 if (app.Settings.SearchApps)
                 {
@@ -198,6 +215,23 @@ namespace ToolRow
                 Title = it.Name, Sub = L.T("In der Leiste", "On the bar") + (grp != null ? " › " + grp.Name : ""),
                 Item = it, Icon = app.FullPath(it), Score = score
             };
+        }
+
+        /// <summary>
+        /// A tool is found by its name and, from the third letter on, by words like "Lautstärke", "volume" or "sound"
+        /// in both languages (one letter would otherwise bring up the Recycle Bin for "m", through "Mülleimer").
+        /// </summary>
+        static int ToolScore(ToolInfo t, string q)
+        {
+            int best = Score(t.Name, q);
+            if (q.Trim().Length < 3) return best;
+            var words = new List<string>(t.Words) { t.De, t.En };
+            foreach (var w in words)
+            {
+                int s = Score(w, q);
+                if (s >= 700 && s > best) best = s;     // only word beginnings, no loose letter matches
+            }
+            return best;
         }
 
         static int Score(string name, string q)
@@ -288,9 +322,11 @@ namespace ToolRow
             if (how == "add")
             {
                 if (r.Entry != null) { app.AddCatalogApp(r.Entry); box.Focus(); Requery(); }
+                else if (r.Tool != null) { app.AddTool(r.Tool.NewItem()); box.Focus(); Requery(); }
                 return;
             }
             Hide();
+            if (r.Tool != null) { app.RunTool(r.Tool, null, Rectangle.Empty); return; }
             if (r.Calc != null) { try { Clipboard.SetText(r.Calc); } catch { } return; }
             if (r.Url != null) { app.StartProcess(new ProcessStartInfo(r.Url) { UseShellExecute = true }, r.Url); return; }
             if (r.OpenPath != null) { app.StartProcess(new ProcessStartInfo(r.OpenPath) { UseShellExecute = true }, r.OpenPath); return; }

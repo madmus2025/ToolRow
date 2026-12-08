@@ -9,7 +9,8 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 Set-Content -Path (Join-Path $tmp 'portable.txt') -Value ''   # the tool uses its own data folder next to it
 
 $refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll',
-        'Microsoft.CSharp.dll', 'System.Data.dll', 'System.Xml.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'Accessibility.dll' |
+        'Microsoft.CSharp.dll', 'System.Data.dll', 'System.Xml.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'Accessibility.dll',
+        'System.Management.dll' |
         ForEach-Object { "/r:$(Join-Path $fw $_)" }
 $sources = @(Get-ChildItem "$root\src\*.cs" | ForEach-Object { $_.FullName }) + "$PSScriptRoot\Screenshots.cs"
 

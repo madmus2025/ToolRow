@@ -175,6 +175,7 @@ namespace ToolRow
         public static Bitmap Get(string path, int px)
         {
             if (string.IsNullOrEmpty(path) || px <= 0) return null;
+            if (Tools.IsTool(path)) return Tools.Icon(path, px);
             string key = px + "|" + path;
             lock (sync)
             {
