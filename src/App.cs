@@ -76,23 +76,38 @@ namespace ToolRow
             Store = new Store();
             Store.LoadSettings();
             L.Apply(Settings.Language);
-            string firstRunMsg = null;
-            if (Store.ItemsExist)
+            string firstRunMsg = null, branch;
+            bool itemsFound = Store.ItemsExist;
+            if (itemsFound)
+            {
                 firstRunMsg = LoadItemsAtStart();
+                branch = itemsBlocked ? "unreadable, waiting" : saveAfterStart ? "damaged, backup loaded" : "loaded";
+            }
             else if (!string.IsNullOrEmpty(Settings.DataDir) && !Directory.Exists(Settings.DataDir))
             {
                 // a synced or network data folder that is not there yet (drive not connected, sync program not started)
                 itemsBlocked = true;
-                Log("Data folder not reachable at start: " + Settings.DataDir);
+                branch = "data folder missing, waiting";
                 firstRunMsg = L.T("Der Datenordner ist noch nicht erreichbar: ", "The data folder is not reachable yet: ") + Settings.DataDir
                     + L.T(". ToolRow versucht es weiter.", ". ToolRow keeps trying.");
+            }
+            else if (Store.SettingsFromFile)
+            {
+                // Not the first start: there was a bar before. A missing items.json right after logon is more likely
+                // "not visible yet" than gone, so wait for it instead of starting over with an empty bar.
+                itemsBlocked = true;
+                branch = "items.json missing, waiting";
+                firstRunMsg = L.T("Die Leiste (items.json) ist gerade nicht zu finden. ToolRow wartet darauf und speichert bis dahin nichts.",
+                                  "The bar (items.json) cannot be found right now. ToolRow waits for it and saves nothing until then.");
             }
             else
             {
                 firstRunMsg = FirstRunImport();
                 TrySaveItems();
                 SaveSettings();
+                branch = "first start";
             }
+            LogStart(itemsFound, branch);
 
             Theme = Theme.Create(Settings.Theme);
             IconCache.Init(Ui);
@@ -187,11 +202,29 @@ namespace ToolRow
                 {
                     if (!itemsBlocked) { loadRetryTimer.Stop(); return; }
                     loadRetries++;
-                    try
+                    if (!Store.ItemsExist)
                     {
-                        if (!Store.ItemsExist) return;      // data folder still missing
-                        Store.LoadItems(1);
+                        // still not there after two minutes, although the folder is: take the version before the last save,
+                        // or start with an empty bar (the watcher still picks the file up should it appear later)
+                        if (loadRetries >= 60 && Directory.Exists(Store.DataDir))
+                        {
+                            if (Store.TryLoadBackup())
+                            {
+                                Log("items.json still missing after 2 minutes, loaded items.json.bak instead.");
+                                Unblock();
+                                Changed();
+                                Notify(L.T("items.json fehlte, die zuletzt gesicherte Version wurde geladen.", "items.json was missing, the last saved version was loaded."), ToolTipIcon.Warning);
+                            }
+                            else
+                            {
+                                Log("items.json still missing after 2 minutes and no backup, starting with an empty bar.");
+                                Unblock();
+                                Changed(false);
+                            }
+                        }
+                        return;
                     }
+                    try { Store.LoadItems(1); }
                     catch (Exception ex)
                     {
                         // still empty after half a minute: no copy takes that long, so take the version before the last save
@@ -212,10 +245,33 @@ namespace ToolRow
             loadRetryTimer.Start();
         }
 
+        /// <summary>One line per start in error.log: where ToolRow looked, what it found and how long after logon it ran.</summary>
+        void LogStart(bool itemsFound, string branch)
+        {
+            string sinceLogon = "?";
+            try
+            {
+                DateTime first = DateTime.MaxValue;
+                foreach (var p in Process.GetProcessesByName("explorer"))
+                {
+                    try { if (p.StartTime < first) first = p.StartTime; } catch { }
+                    p.Dispose();
+                }
+                if (first != DateTime.MaxValue) sinceLogon = (int)(DateTime.Now - first).TotalSeconds + " s";
+            }
+            catch { }
+            Log("Start | " + Application.ExecutablePath + " | data " + Store.DataDir + " | settings " + Store.SettingsState
+                + " | items.json " + (itemsFound ? "found" : "NOT FOUND") + " | " + Store.Items.Count + " entries | " + branch
+                + " | explorer started " + sinceLogon + " before");
+        }
+
+        bool loggedEmpty;
+
         void Unblock()
         {
             if (!itemsBlocked) return;
             itemsBlocked = false;
+            Log("Bar loaded after waiting: " + Store.Items.Count + " entries.");
             if (loadRetryTimer != null) loadRetryTimer.Stop();
             Store.ClearUndo();
             StartWatcher();
@@ -289,6 +345,12 @@ namespace ToolRow
 
         public void Changed(bool save)
         {
+            if (Store.Items.Count == 0 && !itemsBlocked && !loggedEmpty)
+            {
+                // the bar just became empty: note who did it, to find the cause of an empty bar after logon
+                loggedEmpty = true;
+                Log("The bar is empty now (save=" + save + "). Called from:" + Environment.NewLine + Environment.StackTrace);
+            }
             if (Popup != null && !Popup.IsDisposed)
             {
                 if (!Store.Contains(Popup.Group)) ClosePopup(); else Popup.Relayout();
@@ -1078,7 +1140,15 @@ namespace ToolRow
             {
                 var app = Current;
                 string dir = app != null && app.Store != null ? app.Store.LocalDir : Path.GetTempPath();
-                File.AppendAllText(Path.Combine(dir, "error.log"), DateTime.Now + "  " + text + Environment.NewLine);
+                string file = Path.Combine(dir, "error.log");
+                var fi = new FileInfo(file);
+                if (fi.Exists && fi.Length > 256 * 1024)
+                {
+                    // keep the newest half: one line per start must not grow forever
+                    string all = File.ReadAllText(file);
+                    File.WriteAllText(file, all.Substring(all.Length / 2));
+                }
+                File.AppendAllText(file, DateTime.Now + "  " + text + Environment.NewLine);
             }
             catch { }
         }

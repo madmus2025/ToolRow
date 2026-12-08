@@ -333,8 +333,18 @@ namespace ToolRow
             using (var pen = new Pen(th.Border)) g.DrawLine(pen, app.S(10), HeaderH, Width - app.S(10), HeaderH);
         }
 
+        static bool loggedEmptyBar;
+
         void DrawEmpty(Graphics g, Theme th)
         {
+            if (!ListMode && !loggedEmptyBar && app.Store != null)
+            {
+                // once per run: what the store holds when the bar shows itself empty (hunting the empty bar after logon)
+                loggedEmptyBar = true;
+                var l = Source == null ? null : Source();
+                App.Log("Bar drawn empty | store has " + app.Store.Items.Count + " entries | source "
+                    + (l == null ? "null" : ReferenceEquals(l, app.Store.Items) ? "is the store list" : "is another list (" + l.Count + ")"));
+            }
             string s = ListMode
                 ? L.T("Leer – Dateien hierher ziehen", "Empty – drag files here")
                 : L.T("Programme, Ordner oder Links hierher ziehen  ·  Rechtsklick = Menü", "Drag programs, folders or links here  ·  Right-click = menu");

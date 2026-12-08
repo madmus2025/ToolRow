@@ -93,11 +93,24 @@ namespace ToolRow
         string SettingsPath { get { return Path.Combine(LocalDir, "settings.json"); } }
         public bool ItemsExist { get { return File.Exists(ItemsPath); } }
 
+        /// <summary>How the last LoadSettings went: "file", "missing" or "error: …". For the start line in error.log.</summary>
+        public string SettingsState { get; private set; }
+        /// <summary>True when settings.json was there and readable, so this is not the very first start.</summary>
+        public bool SettingsFromFile { get { return SettingsState == "file"; } }
+
         public void LoadSettings()
         {
             Settings = null;
-            try { if (File.Exists(SettingsPath)) Settings = js.Deserialize<AppSettings>(File.ReadAllText(SettingsPath, Encoding.UTF8)); }
-            catch { }
+            SettingsState = "missing";
+            try
+            {
+                if (File.Exists(SettingsPath))
+                {
+                    Settings = js.Deserialize<AppSettings>(File.ReadAllText(SettingsPath, Encoding.UTF8));
+                    SettingsState = Settings != null ? "file" : "error: empty";
+                }
+            }
+            catch (Exception ex) { SettingsState = "error: " + ex.GetType().Name + ": " + ex.Message; }
             if (Settings == null) Settings = new AppSettings();
         }
 
