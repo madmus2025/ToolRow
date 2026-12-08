@@ -95,6 +95,8 @@ Die Sprache steht auf *Automatisch* und folgt der Anzeigesprache von Windows.
 
 - Gespeichert wird in `%APPDATA%\ToolRow`: `items.json` plus Kopien der Verknüpfungen im Unterordner `Links`.
   Nach dem Import hängt die Leiste nicht mehr vom Ordner der alten Symbolleiste ab.
+- Jedes Speichern behält die Version davor als `items.json.bak`. Ist `items.json` bei der Anmeldung gerade belegt (Virenscanner oder Sync-Programm),
+  wartet ToolRow und versucht es erneut, statt eine leere Leiste zu zeigen, und speichert nichts, bis die Leiste geladen ist.
 - **Sicherung exportieren / importieren** (Rechtsklick → *Weitere*) schreibt bzw. liest eine ZIP-Datei.
 - **Sync:** Den Datenordner auf OneDrive, Dropbox oder einen anderen synchronisierten Ordner legen, dann haben alle PCs dieselbe Leiste.
   Änderungen von einem anderen PC kommen automatisch an. Position, Größe und Farben bleiben pro PC getrennt.

@@ -62,6 +62,12 @@ namespace ToolRow
         public List<DockItem> Items { get; set; }
     }
 
+    /// <summary>items.json is there but empty: usually another program is rewriting it right now, so it counts as busy.</summary>
+    public class EmptyItemsFileException : IOException
+    {
+        public EmptyItemsFileException() : base(L.T("Die Datei ist leer.", "The file is empty.")) { }
+    }
+
     /// <summary>Persistence: settings.json stays local, items.json + Links\ live in the (optionally synced) data folder.</summary>
     public class Store
     {
@@ -97,17 +103,64 @@ namespace ToolRow
 
         public void SaveSettings() { WriteAtomic(SettingsPath, Pretty(js.Serialize(Settings))); }
 
-        public void LoadItems()
+        /// <summary>The previous items.json, kept by every save.</summary>
+        public string BackupPath { get { return ItemsPath + ".bak"; } }
+
+        public void LoadItems() { LoadItems(3); }
+
+        /// <summary>
+        /// Reads items.json. Throws instead of handing back an empty bar when the file cannot be read or is empty:
+        /// at logon a virus scanner, backup or sync program may hold the file or be rewriting it for a moment.
+        /// A busy, empty or half-written file is tried again (attempts × 300 ms).
+        /// </summary>
+        public void LoadItems(int attempts)
         {
-            var f = js.Deserialize<ItemsFile>(File.ReadAllText(ItemsPath, Encoding.UTF8));
-            Items = Normalize(f == null ? null : f.Items, true);
+            Items = Normalize(ReadItemsFile(ItemsPath, attempts), true);
+        }
+
+        /// <summary>Loads items.json.bak, the version before the last save. False if there is none or it is unreadable too.</summary>
+        public bool TryLoadBackup()
+        {
+            try
+            {
+                if (!File.Exists(BackupPath)) return false;
+                Items = Normalize(ReadItemsFile(BackupPath, 1), true);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        List<DockItem> ReadItemsFile(string path, int attempts)
+        {
+            for (int i = 1; ; i++)
+            {
+                try
+                {
+                    string text;
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var r = new StreamReader(fs, Encoding.UTF8))
+                        text = r.ReadToEnd();
+                    if (string.IsNullOrWhiteSpace(text)) throw new EmptyItemsFileException();
+                    var f = js.Deserialize<ItemsFile>(text);
+                    if (f == null || f.Items == null)
+                        throw new InvalidDataException(L.T("Die Datei enthält keine Leiste.", "The file contains no bar."));
+                    return f.Items;
+                }
+                catch (FileNotFoundException) { throw; }
+                catch (DirectoryNotFoundException) { throw; }
+                catch (Exception)
+                {
+                    if (i >= attempts) throw;
+                    System.Threading.Thread.Sleep(300);
+                }
+            }
         }
 
         public void SaveItems()
         {
             Directory.CreateDirectory(DataDir);
             LastOwnSave = DateTime.UtcNow;
-            WriteAtomic(ItemsPath, Pretty(js.Serialize(new ItemsFile { Items = Items })));
+            WriteAtomic(ItemsPath, Pretty(js.Serialize(new ItemsFile { Items = Items })), BackupPath);
             LastOwnSave = DateTime.UtcNow;
         }
 
@@ -131,17 +184,19 @@ namespace ToolRow
             return result;
         }
 
-        static void WriteAtomic(string path, string text)
+        /// <summary>Writes via a temp file and swaps it in. With a backup path, the replaced version is kept there.</summary>
+        static void WriteAtomic(string path, string text, string backup = null)
         {
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             try
             {
-                if (File.Exists(path)) File.Replace(tmp, path, null);
+                if (File.Exists(path)) File.Replace(tmp, path, backup, true);
                 else File.Move(tmp, path);
             }
             catch
             {
+                if (backup != null) try { if (File.Exists(path)) File.Copy(path, backup, true); } catch { }
                 File.Copy(tmp, path, true);
                 File.Delete(tmp);
             }

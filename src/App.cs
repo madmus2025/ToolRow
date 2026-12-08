@@ -44,8 +44,11 @@ namespace ToolRow
         NotifyIcon tray;
         ContextMenuStrip trayMenu, currentMenu;
         FileSystemWatcher watcher;
-        Timer saveTimer, reloadTimer;
+        Timer saveTimer, reloadTimer, loadRetryTimer;
         bool savePending, cleanedUp;
+        // true while items.json could not be read: the empty bar must never be saved over the real one
+        bool itemsBlocked, saveAfterStart;
+        int loadRetries;
 
         public AppSettings Settings { get { return Store.Settings; } }
         public int S(int v) { return (int)Math.Round(v * ScaleF); }
@@ -75,15 +78,14 @@ namespace ToolRow
             L.Apply(Settings.Language);
             string firstRunMsg = null;
             if (Store.ItemsExist)
+                firstRunMsg = LoadItemsAtStart();
+            else if (!string.IsNullOrEmpty(Settings.DataDir) && !Directory.Exists(Settings.DataDir))
             {
-                try { Store.LoadItems(); }
-                catch (Exception ex)
-                {
-                    try { File.Copy(Store.ItemsPath, Store.ItemsPath + ".defekt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); } catch { }
-                    Store.Items = new List<DockItem>();
-                    firstRunMsg = L.T("items.json konnte nicht gelesen werden (", "items.json could not be read (") + ex.Message
-                        + L.T("). Eine Kopie wurde gesichert.", "). A copy was saved.");
-                }
+                // a synced or network data folder that is not there yet (drive not connected, sync program not started)
+                itemsBlocked = true;
+                Log("Data folder not reachable at start: " + Settings.DataDir);
+                firstRunMsg = L.T("Der Datenordner ist noch nicht erreichbar: ", "The data folder is not reachable yet: ") + Settings.DataDir
+                    + L.T(". ToolRow versucht es weiter.", ". ToolRow keeps trying.");
             }
             else
             {
@@ -104,6 +106,8 @@ namespace ToolRow
             saveTimer.Tick += delegate { saveTimer.Stop(); TrySaveItems(); };
             reloadTimer = new Timer { Interval = 900 };
             reloadTimer.Tick += delegate { reloadTimer.Stop(); ReloadFromDisk(); };
+            if (itemsBlocked) StartLoadRetry();
+            if (saveAfterStart) ScheduleSave();
 
             CreateTray();
             PrefetchIcons();
@@ -141,6 +145,80 @@ namespace ToolRow
             }
             catch { }
             return SystemIcons.Application;
+        }
+
+        /// <summary>
+        /// Loads the bar at program start. If items.json is busy or unreadable (seen at logon), the bar stays empty but
+        /// blocked: nothing is saved over the real file, and a timer keeps trying until it can be read.
+        /// </summary>
+        string LoadItemsAtStart()
+        {
+            try { Store.LoadItems(10); return null; }
+            catch (Exception ex)
+            {
+                Log("items.json could not be read at start: " + ex.GetType().Name + ": " + ex.Message);
+                bool broken = !(ex is IOException || ex is UnauthorizedAccessException);
+                if (broken)
+                {
+                    // the content itself is damaged, not just busy: keep it for inspection and take the version before the last save
+                    try { File.Copy(Store.ItemsPath, Store.ItemsPath + ".defekt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); } catch { }
+                    if (Store.TryLoadBackup())
+                    {
+                        Log("Loaded items.json.bak instead.");
+                        saveAfterStart = true;
+                        return L.T("items.json war beschädigt, die Version davor wurde geladen. Die beschädigte Datei wurde gesichert.",
+                                   "items.json was damaged, the version before it was loaded. The damaged file was kept.");
+                    }
+                }
+                Store.Items = new List<DockItem>();
+                itemsBlocked = true;
+                return L.T("Die Leiste konnte noch nicht geladen werden (", "The bar could not be loaded yet (") + ex.Message
+                    + L.T("). ToolRow versucht es weiter und speichert bis dahin nichts.", "). ToolRow keeps trying and saves nothing until then.");
+            }
+        }
+
+        /// <summary>Retries loading every 2 seconds while the bar is blocked.</summary>
+        void StartLoadRetry()
+        {
+            if (loadRetryTimer == null)
+            {
+                loadRetryTimer = new Timer { Interval = 2000 };
+                loadRetryTimer.Tick += delegate
+                {
+                    if (!itemsBlocked) { loadRetryTimer.Stop(); return; }
+                    loadRetries++;
+                    try
+                    {
+                        if (!Store.ItemsExist) return;      // data folder still missing
+                        Store.LoadItems(1);
+                    }
+                    catch (Exception ex)
+                    {
+                        // still empty after half a minute: no copy takes that long, so take the version before the last save
+                        if (loadRetries >= 15 && ex is EmptyItemsFileException && Store.TryLoadBackup())
+                        {
+                            Log("items.json stayed empty, loaded items.json.bak instead.");
+                            Unblock();
+                            Changed();
+                            Notify(L.T("items.json war leer, die Version davor wurde geladen.", "items.json was empty, the version before it was loaded."), ToolTipIcon.Warning);
+                        }
+                        return;
+                    }
+                    Log("items.json loaded on attempt " + loadRetries + " of the retry timer.");
+                    Unblock();
+                    Changed(false);
+                };
+            }
+            loadRetryTimer.Start();
+        }
+
+        void Unblock()
+        {
+            if (!itemsBlocked) return;
+            itemsBlocked = false;
+            if (loadRetryTimer != null) loadRetryTimer.Stop();
+            Store.ClearUndo();
+            StartWatcher();
         }
 
         string FirstRunImport()
@@ -227,6 +305,7 @@ namespace ToolRow
         void TrySaveItems()
         {
             savePending = false;
+            if (itemsBlocked) return;        // never write the empty stand-in over the real bar
             try { Store.SaveItems(); }
             catch (Exception ex) { Notify(L.T("Speichern fehlgeschlagen: ", "Saving failed: ") + ex.Message, ToolTipIcon.Error); }
         }
@@ -239,6 +318,7 @@ namespace ToolRow
         void StartWatcher()
         {
             if (watcher != null) { watcher.EnableRaisingEvents = false; watcher.Dispose(); watcher = null; }
+            if (itemsBlocked && !Directory.Exists(Store.DataDir)) return;   // not reachable yet: do not create it locally
             try
             {
                 Directory.CreateDirectory(Store.DataDir);
@@ -263,8 +343,11 @@ namespace ToolRow
         void ReloadFromDisk()
         {
             if (savePending) return;
-            try { Store.LoadItems(); Store.ClearUndo(); Changed(false); }
-            catch { }
+            try { Store.LoadItems(); }
+            catch { return; }               // busy or empty for a moment: keep what is shown, the next change event tries again
+            Unblock();
+            Store.ClearUndo();
+            Changed(false);
         }
 
         // ================================================================= launching
@@ -706,6 +789,7 @@ namespace ToolRow
                     Store.PushUndo();
                     File.Copy(items, Store.ItemsPath, true);
                     Store.LoadItems();
+                    Unblock();
                     Changed();
                     Notify(L.T("Sicherung importiert.", "Backup imported."), ToolTipIcon.Info);
                 }
@@ -736,6 +820,8 @@ namespace ToolRow
                     foreach (var f in Directory.GetFiles(oldLinks)) File.Copy(f, Path.Combine(newDir, "Links", Path.GetFileName(f)), true);
                 Settings.DataDir = string.Equals(newDir, Store.LocalDir, StringComparison.OrdinalIgnoreCase) ? null : newDir;
                 if (useExisting) Store.LoadItems(); else Store.SaveItems();
+                itemsBlocked = false;
+                if (loadRetryTimer != null) loadRetryTimer.Stop();
                 Store.ClearUndo();
                 SaveSettings();
                 StartWatcher();
@@ -983,6 +1069,18 @@ namespace ToolRow
             try { if (savePending) TrySaveItems(); } catch { }
             try { if (Dock != null && !Dock.IsDisposed) { Native.UnregisterHotKey(Dock.Handle, 1); Dock.RemoveAppBar(); } } catch { }
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
+        }
+
+        /// <summary>Appends a line to error.log in the local data folder (also used for notes that help find startup problems).</summary>
+        public static void Log(string text)
+        {
+            try
+            {
+                var app = Current;
+                string dir = app != null && app.Store != null ? app.Store.LocalDir : Path.GetTempPath();
+                File.AppendAllText(Path.Combine(dir, "error.log"), DateTime.Now + "  " + text + Environment.NewLine);
+            }
+            catch { }
         }
 
         public static void ReportCrash(Exception ex)

@@ -97,6 +97,8 @@ The language starts on *Automatic* and follows the Windows display language.
 
 - Everything is stored in `%APPDATA%\ToolRow`: `items.json` plus copies of the shortcuts in `Links`.
   After the import the bar no longer depends on the old toolbar folder.
+- Every save keeps the previous version as `items.json.bak`. If `items.json` is busy at logon (a virus scanner or sync program holding it),
+  ToolRow waits and tries again instead of showing an empty bar, and it saves nothing until the bar is loaded.
 - **Export / import a backup** (right-click → *More*) writes or reads a ZIP file.
 - **Sync:** point the data folder to OneDrive, Dropbox or any synced folder and every PC gets the same bar.
   Changes from another PC show up automatically. Position, size and colors stay separate per PC.
