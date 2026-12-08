@@ -14,6 +14,19 @@ maximierte Fenster bleiben also frei. Optisch passt sie mit Glaseffekt zu Window
 - Übernimmt beim ersten Start die alte Symbolleiste von Windows 10, in derselben Reihenfolge.
 - Oberfläche auf Deutsch und Englisch, umschaltbar in den Einstellungen.
 
+## Was in die Leiste passt
+
+Nicht nur Programme. Alles, was sich unter Windows öffnen lässt, passt in die Leiste:
+
+![Ein Laufwerk, ein Ordner, eine Tabelle und eine Webseite neben den Apps](docs/screenshots/kinds.png)
+
+- **Programme** und **Store-Apps**.
+- **Dateien** und Dokumente. Sie öffnen sich im passenden Programm.
+- **Ordner** und **ganze Laufwerke**. Sie öffnen sich im Explorer, und Dateien, die man darauf zieht, werden dorthin kopiert.
+- **Webseiten (URLs):** einen Link oder die Adresse aus dem Browser in die Leiste ziehen, oder Rechtsklick → *Hinzufügen* → *Webseite (URL) …*
+- **Verknüpfungen** (`.lnk`, `.url`), auch die aus der alten Symbolleiste. ToolRow legt eine eigene Kopie an, das Icon funktioniert also auch dann noch, wenn das Original gelöscht ist.
+- **Gruppen** und **Trennlinien**, damit auch eine lange Leiste übersichtlich bleibt.
+
 ## Jeder Rand, jeder Bildschirm
 
 Die Leiste sitzt, wo sie passt: **unten, oben, links oder rechts** auf jedem Bildschirm, oder sie **schwebt** frei.
@@ -38,10 +51,10 @@ während der Hauptbildschirm frei bleibt:
 
 ## Drag & Drop
 
-![Eine App wird zwischen zwei Icons abgelegt](docs/screenshots/drag-drop.png)
+![Ein Ordner wird zwischen zwei Icons abgelegt](docs/screenshots/drag-drop.png)
 
-- **Hinzufügen:** Programm, Datei, Ordner oder Link (aus Explorer, Startmenü oder Browser) **zwischen** zwei Icons fallen lassen.
-  Ein Strich zeigt, wo das neue Icon landet.
+- **Hinzufügen:** Programm, Datei, Ordner, Laufwerk oder Link (aus Explorer, Startmenü oder Browser) **zwischen** zwei Icons fallen lassen.
+  Ein Strich zeigt, wo das neue Icon landet. Ohne Ziehen: Rechtsklick → *Hinzufügen* → Programm oder Datei, Ordner oder Laufwerk, Webseite oder installierte App.
 - **Sortieren:** Icon greifen und an die neue Stelle ziehen.
 - **Öffnen mit:** Eine Datei **auf** ein Programm-Icon ziehen, das Programm öffnet sie.
 - **Kopieren nach:** Dateien **auf** ein Ordner-Icon ziehen, sie werden dorthin kopiert.
@@ -76,7 +89,7 @@ zum Beispiel alle Werkzeuge für ein Projekt. Zieht man etwas auf eine Gruppe un
 
 | Aktion | Wirkung |
 |---|---|
-| Klick | Programm, Datei, Ordner oder Webseite öffnen |
+| Klick | Programm, Datei, Ordner, Laufwerk oder Webseite öffnen |
 | Umschalt + Klick | Als Administrator ausführen |
 | Strg + Klick | Speicherort im Explorer öffnen |
 | Mittlere Maustaste | Öffnen (bei einer Gruppe: alle starten) |

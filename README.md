@@ -14,6 +14,19 @@ so maximized windows stay clear of it, and it fits in with the glass look of Win
 - Imports your old Windows 10 toolbar on the first start, in the order you had it.
 - Interface in English and German, switchable in the settings.
 
+## What goes on the bar
+
+Not just programs. Anything you can open in Windows fits on the bar:
+
+![A drive, a folder, a spreadsheet and a website next to the apps](docs/screenshots/kinds.png)
+
+- **Programs** and **Store apps**.
+- **Files** and documents. They open in their usual app.
+- **Folders** and **whole drives**. They open in Explorer, and files dropped onto them are copied there.
+- **Websites (URLs):** drag a link or the address from the browser onto the bar, or right-click → *Add* → *Website (URL) …*
+- **Shortcuts** (`.lnk`, `.url`), including the ones from your old toolbar. ToolRow keeps its own copy, so the icon still works after the original is deleted.
+- **Groups** and **separators** to keep a long bar tidy.
+
 ## Any edge, any screen
 
 Put the bar where it suits you: **bottom, top, left or right** of any monitor, or let it **float** freely.
@@ -38,10 +51,10 @@ while the main screen stays untouched:
 
 ## Drag & drop
 
-![Dropping an app between two icons](docs/screenshots/drag-drop.png)
+![Dropping a folder between two icons](docs/screenshots/drag-drop.png)
 
-- **Add:** drop a program, file, folder or link (from Explorer, the Start menu or the browser) **between** two icons.
-  A line shows where it will land.
+- **Add:** drop a program, file, folder, drive or link (from Explorer, the Start menu or the browser) **between** two icons.
+  A line shows where it will land. Or right-click → *Add* → program or file, folder or drive, website or installed app.
 - **Sort:** grab an icon and move it.
 - **Open with:** drop a file **onto** a program icon and the program opens it.
 - **Copy to:** drop files **onto** a folder icon and they are copied there.
@@ -76,7 +89,7 @@ for example your whole set of tools for one project. Drag something onto a group
 
 | Action | Result |
 |---|---|
-| Click | Open the program, file, folder or website |
+| Click | Open the program, file, folder, drive or website |
 | Shift + click | Run as administrator |
 | Ctrl + click | Open the location in Explorer |
 | Middle click | Open (on a group: launch all) |

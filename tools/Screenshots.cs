@@ -72,6 +72,7 @@ namespace ToolRow
                 Directory.CreateDirectory(outDir);
                 Setup();
                 Hero();
+                KindsShot();
                 DragAndDrop();
                 GroupPopupShot();
                 SearchShot();
@@ -116,6 +117,8 @@ namespace ToolRow
             int[] sizes = { 16, 20, 24, 32, 40, 48 };
             foreach (var a in Apps)
                 foreach (int z in sizes) IconCache.Put(PathOf(a.Name), S(z), MakeIcon(a, S(z)));
+            foreach (var k in Kinds)
+                foreach (int z in sizes) IconCache.Put(k[1], S(z), MakeKindIcon(k[2], S(z)));
             SetTheme(true);
         }
 
@@ -130,6 +133,21 @@ namespace ToolRow
         static DockItem Link(string name) { return new DockItem { Name = name, Path = PathOf(name) }; }
         static DockItem Sep() { return new DockItem { Kind = DockItem.KSep }; }
 
+        // not only programs: a drive, a folder, a document and a website (name, path, icon)
+        static readonly string[][] Kinds =
+        {
+            new[] { "Data (D:)", @"D:\", "drive" },
+            new[] { "Documents", @"C:\Users\Demo\Documents", "folder" },
+            new[] { "Budget.xlsx", @"C:\Users\Demo\Documents\Budget.xlsx", "sheet" },
+            new[] { "example.com", "https://example.com", "web" },
+        };
+
+        static DockItem KindItem(string name)
+        {
+            foreach (var k in Kinds) if (k[0] == name) return new DockItem { Name = k[0], Path = k[1] };
+            throw new ArgumentException(name);
+        }
+
         static List<DockItem> DemoItems()
         {
             var media = new DockItem
@@ -139,10 +157,10 @@ namespace ToolRow
             };
             return new List<DockItem>
             {
-                Link("Files"), Link("Downloads"), Link("Cloud Drive"), Sep(),
-                Link("Browser"), Link("Mail"), Link("Chat"), Link("Calendar"), Link("Notes"), Link("Writer"), Link("Calculator"), Sep(),
+                KindItem("Data (D:)"), KindItem("Documents"), KindItem("Budget.xlsx"), Sep(),
+                Link("Browser"), KindItem("example.com"), Link("Mail"), Link("Chat"), Link("Calendar"), Link("Notes"), Link("Writer"), Link("Calculator"), Sep(),
                 Link("Code"), Link("Terminal"), media,
-                Link("Paint"), Link("Maps"), Link("Weather"), Link("Games"), Link("Shop"), Link("Vault"), Link("Settings"),
+                Link("Paint"), Link("Maps"), Link("Weather"), Link("Games"), Link("Vault"), Link("Settings"),
             };
         }
 
@@ -177,6 +195,22 @@ namespace ToolRow
             d.Dispose();
         }
 
+        /// <summary>Close-up of the start of the bar: a drive, a folder, a document and a website next to the programs.</summary>
+        static void KindsShot()
+        {
+            SetTheme(true);
+            var d = NewDesk(true, 0, true);
+            int hover = IndexOf("Data (D:)");
+            Rectangle bar;
+            var p = DrawDock(d, "bottom", hover, -1, out bar);
+            Rectangle cell = Offset(p.CellBounds(hover), bar.Location);
+            DrawHint(d, ItemPanel.HoverText(app.Store.Items[hover]), cell, "above");
+            Rectangle last = Offset(p.CellBounds(IndexOf("Calculator")), bar.Location);
+            int top = cell.Top - S(52);
+            Crop(d.Canvas, new Rectangle(bar.Left, top, last.Right + S(10) - bar.Left, bar.Bottom + S(8) - top), "kinds.png");
+            d.Dispose();
+        }
+
         static void DragAndDrop()
         {
             SetTheme(true);
@@ -186,9 +220,9 @@ namespace ToolRow
             var p = DrawDock(d, "bottom", -1, at, out bar);
             Rectangle cell = Offset(p.CellBounds(at), bar.Location);
             int mx = cell.Left, my = cell.Top + cell.Height / 2;
-            // the dragged app (a semi-transparent ghost, as Windows shows it) and the mouse pointer
+            // the dragged folder (a semi-transparent ghost, as Windows shows it) and the mouse pointer
             int gs = S(32);
-            using (var ghost = MakeIcon(Find("Recorder"), gs))
+            using (var ghost = MakeKindIcon("folder", gs))
             {
                 var cm = new ColorMatrix { Matrix33 = 0.75f };
                 using (var ia = new ImageAttributes())
@@ -662,6 +696,7 @@ namespace ToolRow
                 case "right": x = anchor.Right + gap; y = anchor.Top + (anchor.Height - s.Height) / 2; break;
                 default: x = anchor.Left + (anchor.Width - s.Width) / 2; y = anchor.Top - gap - s.Height; break;
             }
+            x = Math.Max(S(4), Math.Min(x, d.W - s.Width - S(4)));   // the real hint stays on the screen too
             using (var bmp = new Bitmap(s.Width, s.Height, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(bmp)) HintForm.PaintHint(g, app, text, new Rectangle(0, 0, s.Width, s.Height));
@@ -679,6 +714,95 @@ namespace ToolRow
         }
 
         // ================================================================= drawing helpers
+
+        /// <summary>Windows 11 style icons for things that are not programs: drive, folder, document, website.</summary>
+        static Bitmap MakeKindIcon(string kind, int px)
+        {
+            var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float u = px / 32f;   // drawn on a 32 x 32 grid
+                if (kind == "folder") DrawFolder(g, u);
+                else if (kind == "drive") DrawDrive(g, u);
+                else
+                {
+                    DrawPage(g, u);
+                    if (kind == "sheet") DrawSheet(g, u); else DrawGlobe(g, u);
+                }
+            }
+            return bmp;
+        }
+
+        static RectangleF Rg(float x, float y, float w, float h, float u) { return new RectangleF(x * u, y * u, w * u, h * u); }
+        static PointF Pt(float x, float y, float u) { return new PointF(x * u, y * u); }
+
+        static void DrawFolder(Graphics g, float u)
+        {
+            var back = Color.FromArgb(222, 150, 18);
+            using (var b = new SolidBrush(back))
+            {
+                using (var tab = Round(Rg(2, 5, 12, 6, u), 1.6f * u)) g.FillPath(b, tab);
+                using (var body = Round(Rg(2, 7.5f, 28, 18.5f, u), 2f * u)) g.FillPath(b, body);
+            }
+            var fr = Rg(2, 11, 28, 16, u);
+            using (var front = Round(fr, 2f * u))
+            using (var br = new LinearGradientBrush(new RectangleF(fr.X, fr.Y - 1, fr.Width, fr.Height + 2), Color.FromArgb(255, 220, 110), Color.FromArgb(248, 185, 40), 90f))
+                g.FillPath(br, front);
+            using (var p = new Pen(Color.FromArgb(120, 255, 244, 200), Math.Max(1f, 0.8f * u)))
+                g.DrawLine(p, Pt(4, 11.6f, u), Pt(28, 11.6f, u));
+        }
+
+        static void DrawDrive(Graphics g, float u)
+        {
+            var r = Rg(2.5f, 9, 27, 14.5f, u);
+            using (var body = Round(r, 2.6f * u))
+            {
+                using (var br = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(246, 247, 249), Color.FromArgb(200, 204, 210), 90f))
+                    g.FillPath(br, body);
+                var old = g.Clip;
+                g.SetClip(body);
+                using (var b = new SolidBrush(Color.FromArgb(104, 111, 122))) g.FillRectangle(b, Rg(2.5f, 18, 27, 6, u));
+                g.Clip = old;
+                using (var p = new Pen(Color.FromArgb(110, 116, 126), Math.Max(1f, 0.7f * u))) g.DrawPath(p, body);
+            }
+            using (var b = new SolidBrush(Color.FromArgb(80, 200, 255))) g.FillEllipse(b, Rg(23.2f, 19.4f, 2.8f, 2.8f, u));
+        }
+
+        static void DrawPage(Graphics g, float u)
+        {
+            var page = new[] { Pt(6.5f, 2, u), Pt(19.5f, 2, u), Pt(26, 8.5f, u), Pt(26, 30, u), Pt(6.5f, 30, u) };
+            using (var b = new SolidBrush(Color.FromArgb(252, 252, 252))) g.FillPolygon(b, page);
+            using (var p = new Pen(Color.FromArgb(160, 164, 170), Math.Max(1f, 0.7f * u))) { p.LineJoin = LineJoin.Round; g.DrawPolygon(p, page); }
+            var fold = new[] { Pt(19.5f, 2, u), Pt(19.5f, 8.5f, u), Pt(26, 8.5f, u) };
+            using (var b = new SolidBrush(Color.FromArgb(214, 217, 222))) g.FillPolygon(b, fold);
+            using (var p = new Pen(Color.FromArgb(160, 164, 170), Math.Max(1f, 0.7f * u))) { p.LineJoin = LineJoin.Round; g.DrawPolygon(p, fold); }
+        }
+
+        static void DrawSheet(Graphics g, float u)
+        {
+            var r = Rg(9.5f, 13, 13.5f, 13, u);
+            using (var b = new SolidBrush(Color.FromArgb(24, 138, 78))) g.FillRectangle(b, r);
+            using (var p = new Pen(Color.White, Math.Max(1f, 0.9f * u)))
+            {
+                g.DrawLine(p, Pt(9.5f, 17.3f, u), Pt(23, 17.3f, u));
+                g.DrawLine(p, Pt(9.5f, 21.6f, u), Pt(23, 21.6f, u));
+                g.DrawLine(p, Pt(14.2f, 13, u), Pt(14.2f, 26, u));
+            }
+        }
+
+        static void DrawGlobe(Graphics g, float u)
+        {
+            var r = Rg(9.5f, 12.5f, 13.5f, 13.5f, u);
+            using (var br = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(90, 180, 255), Color.FromArgb(12, 96, 210), 90f))
+                g.FillEllipse(br, r);
+            using (var p = new Pen(Color.FromArgb(235, 255, 255, 255), Math.Max(1f, 0.8f * u)))
+            {
+                g.DrawEllipse(p, Rg(13.4f, 12.9f, 5.7f, 12.7f, u));
+                g.DrawLine(p, Pt(9.9f, 19.25f, u), Pt(22.6f, 19.25f, u));
+            }
+        }
 
         static Bitmap MakeIcon(DemoApp a, int px)
         {
