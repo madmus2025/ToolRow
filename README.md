@@ -141,8 +141,9 @@ Right-click → *Settings …*
 ![The settings window](docs/screenshots/settings.png)
 
 Language, position, icon alignment, screen, icon size (16 to 48 px), light or dark (or following Windows), glass effect,
-the search hotkey, whether the search includes all installed apps, lock, start with Windows and the data folder.
+the search hotkey, whether the search includes all installed apps, lock, start with Windows, the update check and the data folder.
 The language starts on *Automatic* and follows the Windows display language.
+At the bottom: the version of ToolRow, a link to the downloads on GitHub and *Check now*.
 
 ## Your data, backup and sync
 
@@ -176,6 +177,10 @@ Get `ToolRow.exe` from the [releases](https://github.com/madmus2025/ToolRow/rele
 The exe is not code-signed, so Windows SmartScreen may warn on the first start: *More info* → *Run anyway*.
 If you prefer, build it yourself from the source (see below), it takes a few seconds.
 You can move or rename the folder later, even while ToolRow is running: *Start with Windows* follows it to the new place.
+
+**Updates:** once a day ToolRow asks GitHub whether a newer version is out and, if so, says so once at the tray icon
+(a click opens the download page). It sends nothing but that request. Switch it off in the settings if you like.
+To update, quit ToolRow (right-click the bar → *Exit ToolRow*) and replace `ToolRow.exe`. Your icons and settings stay.
 
 ## Building
 

@@ -182,7 +182,9 @@ namespace ToolRow
         }
 
         readonly ComboBox cbLang, cbEdge, cbAlign, cbScreen, cbSize, cbTheme, cbHotkey;
-        readonly CheckBox chkGlass, chkApps, chkAutostart, chkLocked;
+        readonly CheckBox chkGlass, chkApps, chkAutostart, chkLocked, chkUpdates;
+        readonly Label lblUpdate;
+        readonly LinkLabel lnkPage, lnkCheck;
         readonly TextBox tbData;
         readonly Screen[] screens;
         public string NewDataDir;
@@ -222,7 +224,7 @@ namespace ToolRow
 
             var sizeNames = new string[Sizes.Length];
             for (int i = 0; i < Sizes.Length; i++)
-                sizeNames[i] = Sizes[i] + " px" + (Sizes[i] == 16 ? L.T(" (wie die alte Symbolleiste)", " (like the old toolbar)") : "");
+                sizeNames[i] = Sizes[i] + " px";
             cbSize = Combo(sizeNames, Math.Max(0, Array.IndexOf(Sizes, s.IconSize)));
             Row(L.T("Symbolgröße:", "Icon size:"), cbSize);
 
@@ -240,6 +242,8 @@ namespace ToolRow
             Row("", chkLocked);
             chkAutostart = new CheckBox { Text = L.T("Mit Windows starten", "Start with Windows"), AutoSize = true, Checked = App.AutostartEnabled };
             Row("", chkAutostart);
+            chkUpdates = new CheckBox { Text = L.T("Einmal am Tag nach einer neuen Version suchen (bei GitHub)", "Check for a new version once a day (on GitHub)"), AutoSize = true, Checked = s.UpdateCheck };
+            Row("", chkUpdates);
 
             tbData = new TextBox { ReadOnly = true, Width = app.S(300), Text = app.Store.DataDir };
             var btn = new Button { Text = L.T("Ändern …", "Change …"), AutoSize = true, Margin = new Padding(app.S(4), 0, 0, 0) };
@@ -262,7 +266,51 @@ namespace ToolRow
                            "Tip: put the data folder in a synced folder (OneDrive, Dropbox …) and every PC gets the same bar. Position, size and colors stay separate per PC.")
             };
             Row("", hint);
+
+            // the version, the way to the downloads and, if one is known, the newer version
+            var ver = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            var gap = new Padding(0, app.S(2), app.S(10), 0);
+            ver.Controls.Add(new Label { Text = Updates.CurrentText, AutoSize = true, Margin = gap });
+            lblUpdate = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = gap };
+            lnkPage = new LinkLabel { AutoSize = true, Margin = gap };
+            lnkPage.LinkClicked += delegate { app.OpenReleasesPage(); };
+            lnkCheck = new LinkLabel { Text = L.T("Jetzt prüfen", "Check now"), AutoSize = true, Margin = gap };
+            lnkCheck.LinkClicked += delegate
+            {
+                lnkCheck.Enabled = false;
+                lblUpdate.Text = L.T("wird geprüft …", "checking …");
+                app.CheckForUpdates(true);
+            };
+            ver.Controls.Add(lblUpdate); ver.Controls.Add(lnkPage); ver.Controls.Add(lnkCheck);
+            Row("Version:", ver);
+            ShowUpdateState(null, false);
+            app.UpdateChecked += OnUpdateChecked;
             Buttons();
+        }
+
+        void OnUpdateChecked(string tag)
+        {
+            if (IsDisposed) return;
+            lnkCheck.Enabled = true;
+            ShowUpdateState(tag, true);
+        }
+
+        /// <summary>"current", "GitHub not reachable" or the newer version as a link to the download page.</summary>
+        void ShowUpdateState(string tag, bool checkedNow)
+        {
+            string newer = app.NewerVersion;
+            lnkPage.Text = newer != null ? L.T("Version " + newer + " herunterladen", "Download version " + newer)
+                                         : L.T("Downloads und Neuigkeiten auf GitHub", "Downloads and news on GitHub");
+            lnkPage.Font = newer != null ? new Font(Font, FontStyle.Bold) : Font;
+            lblUpdate.Text = !checkedNow ? "" : tag == null ? L.T("GitHub nicht erreichbar", "GitHub not reachable")
+                           : newer != null ? L.T("neue Version da", "new version out") : L.T("aktuell", "up to date");
+            lblUpdate.Visible = lblUpdate.Text.Length > 0;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            app.UpdateChecked -= OnUpdateChecked;
+            base.OnFormClosed(e);
         }
 
         ComboBox Combo(string[] items, int sel)
@@ -286,6 +334,7 @@ namespace ToolRow
             s.Hotkey = App.HotkeyKeys[Math.Max(0, cbHotkey.SelectedIndex)];
             s.SearchApps = chkApps.Checked;
             s.Locked = chkLocked.Checked;
+            s.UpdateCheck = chkUpdates.Checked;
             autostart = chkAutostart.Checked;
         }
     }

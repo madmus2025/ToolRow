@@ -133,6 +133,7 @@ namespace ToolRow
             toolTimer = new Timer { Interval = 1000 };
             toolTimer.Tick += delegate { ToolTick(); };
             toolTimer.Start();
+            StartUpdateTimer();
             RegisterHotkey();
             PrefetchTargets();
             if (Settings.SearchApps) Catalog.RefreshIfOld();
@@ -272,7 +273,7 @@ namespace ToolRow
                 if (first != DateTime.MaxValue) sinceLogon = (int)(DateTime.Now - first).TotalSeconds + " s";
             }
             catch { }
-            Log("Start | " + Application.ExecutablePath + " | data " + Store.DataDir + " | settings " + Store.SettingsState
+            Log("Start " + Updates.CurrentText + " | " + Application.ExecutablePath + " | data " + Store.DataDir + " | settings " + Store.SettingsState
                 + " | items.json " + (itemsFound ? "found" : "NOT FOUND") + " | " + Store.Items.Count + " entries | " + branch
                 + " | explorer started " + sinceLogon + " before");
         }
@@ -321,10 +322,18 @@ namespace ToolRow
             };
             tray = new NotifyIcon { Icon = AppIcon, Text = "ToolRow", ContextMenuStrip = trayMenu, Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowSearch(); };
+            tray.BalloonTipClicked += delegate { var a = balloonClick; balloonClick = null; if (a != null) a(); };
+            tray.BalloonTipClosed += delegate { balloonClick = null; };
         }
 
-        public void Notify(string text, ToolTipIcon icon)
+        Action balloonClick;
+
+        public void Notify(string text, ToolTipIcon icon) { Notify(text, icon, null); }
+
+        /// <summary>A message at the tray icon; onClick runs when it is clicked.</summary>
+        public void Notify(string text, ToolTipIcon icon, Action onClick)
         {
+            balloonClick = onClick;
             try { tray.ShowBalloonTip(6000, "ToolRow", text, icon); } catch { }
         }
 
@@ -1025,6 +1034,7 @@ namespace ToolRow
                 Dock.ApplySettings();
                 PrefetchIcons();
                 if (Settings.SearchApps) Catalog.RefreshIfOld();
+                CheckForUpdates(false);     // just switched on: no need to wait for the timer (still at most once a day)
             }
         }
 

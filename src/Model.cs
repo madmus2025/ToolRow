@@ -38,6 +38,7 @@ namespace ToolRow
         {
             Edge = "bottom"; IconSize = 16; Theme = "auto"; Glass = true; Hotkey = "Ctrl+Alt+Space";
             SearchApps = true; FloatX = int.MinValue; FloatY = int.MinValue; Visible = true; Language = "auto"; Align = "start";
+            UpdateCheck = true;
         }
         public string Language { get; set; }     // auto | de | en
         public string Edge { get; set; }          // bottom | top | left | right | float
@@ -53,6 +54,10 @@ namespace ToolRow
         public bool Locked { get; set; }
         public bool Visible { get; set; }
         public string DataDir { get; set; }       // empty = local folder
+        public bool UpdateCheck { get; set; }     // ask GitHub once a day whether a newer version is out
+        public string UpdateLastCheck { get; set; }   // UTC, round-trip format
+        public string UpdateLatest { get; set; }  // tag of the latest release as GitHub named it ("v1.3.0")
+        public string UpdateNotified { get; set; }    // the tag the tray message was shown for (once per version)
     }
 
     public class ItemsFile

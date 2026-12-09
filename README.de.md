@@ -139,8 +139,9 @@ Der Tooltip jedes Icons zeigt den Stand: die Helligkeit, an oder aus, stumm, wie
 Rechtsklick → *Einstellungen …*
 
 Sprache, Position, Ausrichtung der Icons, Bildschirm, Symbolgröße (16 bis 48 px), hell oder dunkel (oder wie Windows), Glaseffekt,
-Tastenkürzel der Suche, ob die Suche alle installierten Apps zeigt, Sperre, Start mit Windows und der Datenordner.
+Tastenkürzel der Suche, ob die Suche alle installierten Apps zeigt, Sperre, Start mit Windows, die Suche nach Updates und der Datenordner.
 Die Sprache steht auf *Automatisch* und folgt der Anzeigesprache von Windows.
+Ganz unten: die Version von ToolRow, ein Link zu den Downloads auf GitHub und *Jetzt prüfen*.
 
 ## Daten, Sicherung, Sync
 
@@ -174,6 +175,10 @@ Die Sprache steht auf *Automatisch* und folgt der Anzeigesprache von Windows.
 Die exe ist nicht signiert, daher warnt Windows SmartScreen beim ersten Start eventuell: *Weitere Informationen* → *Trotzdem ausführen*.
 Wer mag, baut sie selbst aus dem Quellcode (siehe unten), das dauert ein paar Sekunden.
 Den Ordner kann man später verschieben oder umbenennen, auch während ToolRow läuft: *Mit Windows starten* zieht mit an den neuen Ort.
+
+**Updates:** Einmal am Tag fragt ToolRow bei GitHub nach, ob es eine neuere Version gibt, und meldet sie einmal am Tray-Icon
+(ein Klick öffnet die Download-Seite). Gesendet wird nur diese Anfrage. In den Einstellungen lässt sich das abschalten.
+Zum Aktualisieren ToolRow beenden (Rechtsklick auf die Leiste → *ToolRow beenden*) und die `ToolRow.exe` ersetzen. Icons und Einstellungen bleiben.
 
 ## Bauen
 
