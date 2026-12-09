@@ -2,7 +2,7 @@
 
 **The quick-launch toolbar Windows 11 took away – back, and better.**
 
-[Deutsch](README.de.md) · [Download](https://github.com/madmus2025/ToolRow/releases/latest)
+[Deutsch](README.de.md) · [Download](https://github.com/madmus2025/ToolRow/releases/latest) · [Video](https://motion.zappmedia.com/en/showcase/toolrow/)
 
 In Windows 10 you could put a folder of shortcuts on the taskbar as a toolbar. Windows 11 dropped that.
 ToolRow brings it back as a slim icon bar right next to the taskbar. It reserves its space like the taskbar does,
@@ -13,6 +13,10 @@ so maximized windows stay clear of it, and it fits in with the glass look of Win
 - One small `.exe`, no installation. Needs only the .NET Framework 4.8, which ships with Windows 10 and 11.
 - Imports your old Windows 10 toolbar on the first start, in the order you had it.
 - Interface in English and German, switchable in the settings.
+
+**See it in action** in a 60-second video:
+
+<a href="https://motion.zappmedia.com/en/showcase/toolrow/"><img src="docs/screenshots/video.jpg" width="640" alt="ToolRow in a 60-second video, click to play"></a>
 
 ## What goes on the bar
 

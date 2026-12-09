@@ -2,7 +2,7 @@
 
 **Die Schnellstart-Symbolleiste, die Windows 11 gestrichen hat – zurück und besser.**
 
-[English](README.md) · [Download](https://github.com/madmus2025/ToolRow/releases/latest)
+[English](README.md) · [Download](https://github.com/madmus2025/ToolRow/releases/latest) · [Video](https://motion.zappmedia.com/showcase/toolrow/)
 
 Unter Windows 10 konnte man einen Ordner mit Verknüpfungen als Symbolleiste in die Taskleiste hängen. Windows 11 kann das nicht mehr.
 ToolRow bringt sie als schmale Icon-Leiste direkt neben der Taskleiste zurück. Die Leiste reserviert ihren Platz wie die Taskleiste,
@@ -13,6 +13,10 @@ maximierte Fenster bleiben also frei. Optisch passt sie mit Glaseffekt zu Window
 - Eine kleine `.exe`, keine Installation. Es braucht nur das .NET Framework 4.8, das bei Windows 10 und 11 dabei ist.
 - Übernimmt beim ersten Start die alte Symbolleiste von Windows 10, in derselben Reihenfolge.
 - Oberfläche auf Deutsch und Englisch, umschaltbar in den Einstellungen.
+
+**So sieht das in Aktion aus**, in einem Video von 60 Sekunden (auf Englisch):
+
+<a href="https://motion.zappmedia.com/showcase/toolrow/"><img src="docs/screenshots/video.jpg" width="640" alt="ToolRow in einem Video von 60 Sekunden, zum Abspielen klicken"></a>
 
 ## Was in die Leiste passt
 
