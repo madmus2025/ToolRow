@@ -29,7 +29,7 @@ Not just programs. Anything you can open in Windows fits on the bar:
 - **Folders** and **whole drives**. They open in Explorer, and files dropped onto them are copied there.
 - **Websites (URLs):** drag a link or the address from the browser onto the bar, or right-click → *Add* → *Website (URL) …*
 - **Shortcuts** (`.lnk`, `.url`), including the ones from your old toolbar. ToolRow keeps its own copy, so the icon still works after the original is deleted.
-- **Windows tools** built into ToolRow: the volume mixer, screen brightness, night light, microphone mute,
+- **Windows tools** built into ToolRow: the volume mixer, screen brightness, monitor input, night light, microphone mute,
   show desktop and the Recycle Bin (see below).
 - **Groups** and **separators** to keep a long bar tidy.
 
@@ -95,7 +95,7 @@ A volume mixer in the style of Windows 11, right on the bar: right-click → *Ad
 ## More Windows tools
 
 Right-click → *Add* → *Windows tool*, or type their name in the search (Ctrl+Enter puts them on the bar).
-The tooltip of each icon shows how things stand: the brightness, on or off, muted, how full the Recycle Bin is.
+The tooltip of each icon shows how things stand: the brightness, the input each monitor shows, on or off, muted, how full the Recycle Bin is.
 
 ![The screen brightness above its icon in the bar](docs/screenshots/brightness.png)
 
@@ -103,6 +103,11 @@ The tooltip of each icon shows how things stand: the brightness, on or off, mute
   the same setting as the monitor's own buttons, the screen of a laptop the way Windows does it. A monitor that can't be set
   (DDC/CI switched off in its menu, a TV) says so. Mouse wheel over a row: 5 % per notch, anywhere else in the popup
   or over the icon on the bar: all screens at once. The night light switch sits below.
+- **Monitor input:** switches a monitor to another input (HDMI, DisplayPort, USB-C …) without its on-screen menu, over DDC/CI.
+  Each screen lists the inputs it reports, the current one ticked; a click switches. Right-click an input to rename it
+  ("Laptop" instead of "USB-C"), hide it or add one by its value; right-click a screen to hide it. The eye in the header shows
+  what is hidden. Some monitors use values of their own or stop answering once they show another input: those can only
+  be switched in one direction, or not at all.
 - **Night light:** a click turns the Windows night light on or off, the moon turns amber while it is on.
   If night light was never set up, the click opens its Windows settings.
 - **Microphone:** a click mutes every microphone, so a call app that uses another microphone than the Windows default goes quiet too.
@@ -171,8 +176,8 @@ At the bottom: the version of ToolRow, a link to the downloads on GitHub and *Ch
 ## Command line
 
 - `ToolRow.exe /search` opens the search (starting ToolRow if needed), handy for a mouse button or a launcher.
-- `ToolRow.exe /mixer` opens the volume mixer (starting ToolRow if needed), or closes it when it is open. `/brightness` does the same
-  for the screen brightness. `/mic`, `/nightlight`, `/desktop` and `/recyclebin` do what a click on their icon does.
+- `ToolRow.exe /mixer` opens the volume mixer (starting ToolRow if needed), or closes it when it is open. `/brightness` and `/input` do the same
+  for the screen brightness and the monitor input. `/mic`, `/nightlight`, `/desktop` and `/recyclebin` do what a click on their icon does.
 - `ToolRow.exe /exit` closes ToolRow cleanly.
 
 ## Download and first start

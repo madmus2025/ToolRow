@@ -42,7 +42,9 @@ namespace ToolRow
             "Mikro", "Mic", "Stumm", "Mute", "Aufnahme", "Recording");
         public static readonly ToolInfo Brightness = new ToolInfo("brightness", "Bildschirmhelligkeit", "Screen brightness", true,
             "Helligkeit", "Brightness", "Monitor", "Bildschirm", "Display");
-        public static readonly ToolInfo Night = new ToolInfo("nightlight", "Nachtmodus", "Night light", false,
+        public static readonly ToolInfo Input = new ToolInfo("input", "Monitoreingang", "Monitor input", true,
+            "Eingang", "Eingangsquelle", "Quelle", "Input", "Source", "HDMI", "DisplayPort", "USB-C", "Umschalten", "Switch", "KVM", "DDC");
+        public static readonly ToolInfo Night =new ToolInfo("nightlight", "Nachtmodus", "Night light", false,
             "Nachtlicht", "Blaulicht", "Blue light", "Night");
         public static readonly ToolInfo Desktop = new ToolInfo("desktop", "Desktop anzeigen", "Show desktop", false,
             "Desktop", "Fenster minimieren", "Minimize windows");
@@ -50,7 +52,7 @@ namespace ToolRow
             "Recycle", "Trash", "Mülleimer", "Löschen", "Delete");
 
         /// <summary>In the order of the "Add" menu.</summary>
-        public static readonly ToolInfo[] All = { Mixer, Mic, Brightness, Night, Desktop, Bin };
+        public static readonly ToolInfo[] All = { Mixer, Mic, Brightness, Input, Night, Desktop, Bin };
 
         public static bool IsTool(string path) { return path != null && path.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase); }
         public static bool IsTool(DockItem it) { return it != null && it.IsLink && IsTool(it.Path); }
@@ -100,7 +102,7 @@ namespace ToolRow
                 if (!icons.TryGetValue(key, out b))
                 {
                     b = t == Mixer ? MixerIcon(px, IconLevel, IconMute) : t == Mic ? MicIcon(px, MicState)
-                        : t == Brightness ? SunIcon(px) : t == Night ? MoonIcon(px, NightState) : t == Desktop ? DesktopIcon(px) : UnknownIcon(px);
+                        : t == Brightness ? SunIcon(px) : t == Input ? InputIcon(px) : t == Night ? MoonIcon(px, NightState) : t == Desktop ? DesktopIcon(px) : UnknownIcon(px);
                     icons[key] = b;
                 }
                 return b;
@@ -295,6 +297,32 @@ namespace ToolRow
                 using (var p = Theme.RoundRect(screen, 1f)) g.FillPath(br, p);
                 using (var br = new SolidBrush(Color.FromArgb(60, 255, 255, 255)))
                     g.FillPolygon(br, new[] { new PointF(4.4f, 22f), new PointF(18f, 6.4f), new PointF(27.6f, 6.4f), new PointF(27.6f, 8f), new PointF(12f, 22f) });
+            }
+            return bmp;
+        }
+
+        /// <summary>A screen with two arrows across it, one each way: switching the monitor's input.</summary>
+        public static Bitmap InputIcon(int px)
+        {
+            var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb);
+            using (var g = Canvas(bmp, px))
+            {
+                using (var br = Slate(4, 30))
+                {
+                    using (var frame = Theme.RoundRect(new RectangleF(2.6f, 4.6f, 26.8f, 19.2f), 2.4f)) g.FillPath(br, frame);
+                    g.FillRectangle(br, 14f, 23f, 4f, 3.6f);
+                    using (var pen = new Pen(br, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, 10.4f, 27.6f, 21.6f, 27.6f);
+                }
+                var screen = new RectangleF(4.4f, 6.4f, 23.2f, 15.6f);
+                using (var br = new LinearGradientBrush(screen, Color.FromArgb(78, 168, 248), Color.FromArgb(22, 92, 200), 90f))
+                using (var p = Theme.RoundRect(screen, 1f)) g.FillPath(br, p);
+                using (var pen = new Pen(Color.White, 2.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    g.DrawLine(pen, 8.4f, 11f, 22.6f, 11f);
+                    g.DrawLines(pen, new[] { new PointF(19.6f, 8.2f), new PointF(22.8f, 11f), new PointF(19.6f, 13.8f) });
+                    g.DrawLine(pen, 23.6f, 17.4f, 9.4f, 17.4f);
+                    g.DrawLines(pen, new[] { new PointF(12.4f, 14.6f), new PointF(9.2f, 17.4f), new PointF(12.4f, 20.2f) });
+                }
             }
             return bmp;
         }

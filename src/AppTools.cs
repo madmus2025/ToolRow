@@ -105,6 +105,7 @@ namespace ToolRow
             if (anchor.IsEmpty && Settings.Visible && Dock != null) anchor = Dock.Panel.ScreenRectOf(it);
             FlyoutView view;
             if (t == Tools.Brightness) { EnsureDisplays(); view = new BrightnessView(this); }
+            else if (t == Tools.Input) { EnsureDisplays(); view = new InputView(this); }
             else { EnsureAudio(); view = new MixerView(this); }
             Flyout = new ToolPopup(this, t, anchor, view);
             Flyout.Show();
@@ -157,6 +158,7 @@ namespace ToolRow
                 return on == null ? L.T("nicht eingerichtet", "not set up") : on.Value ? L.T("an", "on") : L.T("aus", "off");
             }
             if (t == Tools.Brightness) return BrightnessState();
+            if (t == Tools.Input) return InputState();
             if (t == Tools.Bin) return BinState();
             return null;
         }
@@ -264,6 +266,103 @@ namespace ToolRow
             return parts.Count == 0 ? L.T("nicht einstellbar", "cannot be set") : string.Join("  ·  ", parts);
         }
         DateTime lastBrightnessRead;
+
+        // ------------------------------------------------------------------ monitor input
+
+        /// <summary>The screens with their inputs as last read (UI thread); null until the first reading.</summary>
+        public List<InputScreen> InputScreens;
+        DateTime lastInputRead;
+        readonly System.Windows.Forms.Timer inputSettle = new System.Windows.Forms.Timer { Interval = 2500 };
+        bool inputSettleHooked;
+
+        /// <summary>The settings of a screen's inputs; created when asked to.</summary>
+        public MonitorInputSettings InputSettings(string key, bool create)
+        {
+            if (Settings.MonitorInputs == null) { if (!create) return null; Settings.MonitorInputs = new List<MonitorInputSettings>(); }
+            var e = Settings.MonitorInputs.Find(x => x != null && string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (e == null && create) { e = new MonitorInputSettings { Key = key }; Settings.MonitorInputs.Add(e); }
+            if (e != null && e.Inputs == null) e.Inputs = new List<InputSetting>();
+            return e;
+        }
+
+        /// <summary>Reads the screens and their inputs in the background; done runs on the UI thread afterwards.</summary>
+        public void RefreshInputs(Action done)
+        {
+            EnsureDisplays();
+            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Settings.MonitorInputs != null) foreach (var e in Settings.MonitorInputs) if (e != null && e.CapsRead && e.Key != null) known.Add(e.Key);
+            List<InputScreen> list = null;
+            Displays.Job(() => list = Displays.ReadInputsNow(known), () =>
+            {
+                if (list != null)
+                {
+                    bool changed = false;
+                    foreach (var s in list)
+                    {
+                        if (!s.Ddc) continue;
+                        var e = InputSettings(s.Key, true);
+                        if (s.CapsRead) { e.CapsRead = true; e.Caps = s.Caps; changed = true; }
+                        changed |= InputNames.Ensure(e, s);
+                    }
+                    if (changed) SaveSettings();
+                    InputScreens = list;
+                    lastInputRead = DateTime.UtcNow;
+                }
+                if (done != null) done();
+            });
+        }
+
+        /// <summary>Switches a screen to an input. The popup ticks it at once; a reading follows once the monitor has settled.</summary>
+        public void SwitchInput(InputScreen s, int value)
+        {
+            EnsureDisplays();
+            int before = s.Current;
+            s.Current = value;
+            string device = s.Device, name = s.Name;
+            bool ok = false;
+            Displays.Job(() => ok = Displays.SetInputNow(device, value), () =>
+            {
+                if (!ok)
+                {
+                    s.Current = before;
+                    Notify(L.T(L.Q(name) + " lässt sich nicht umschalten.", L.Q(name) + " cannot be switched."), ToolTipIcon.Warning);
+                }
+                if (!inputSettleHooked)
+                {
+                    inputSettleHooked = true;
+                    inputSettle.Tick += delegate { inputSettle.Stop(); RefreshInputs(AfterInputRead); };
+                }
+                inputSettle.Stop();
+                inputSettle.Start();
+                AfterInputRead();
+            });
+        }
+
+        void AfterInputRead()
+        {
+            RefreshBarHint();
+            if (FlyoutIs(Tools.Input)) Flyout.View.Reload();
+        }
+
+        /// <summary>For the tooltip: the input of each screen shown in the popup, from the last reading.</summary>
+        string InputState()
+        {
+            if (InputScreens == null || (DateTime.UtcNow - lastInputRead).TotalSeconds > 30)
+            {
+                lastInputRead = DateTime.UtcNow;
+                RefreshInputs(RefreshBarHint);
+            }
+            if (InputScreens == null) return null;
+            var parts = new List<string>();
+            foreach (var s in InputScreens)
+            {
+                var e = InputSettings(s.Key, false);
+                if (!s.Ddc || s.Current <= 0 || (e != null && e.Hidden)) continue;
+                var inp = e == null ? null : e.Inputs.Find(i => i.Value == s.Current);
+                parts.Add(inp != null ? InputNames.Of(inp) : InputNames.Std(s.Current));
+            }
+            return parts.Count == 0 ? null : string.Join("  ·  ", parts);
+        }
 
         // ------------------------------------------------------------------ Recycle Bin
 
@@ -397,6 +496,11 @@ namespace ToolRow
                     night.Checked = on.Value;
                     items.Add(night);
                 }
+                items.Add(MI(L.T("Anzeigeeinstellungen von Windows …", "Windows display settings …"), () => Tools.OpenDisplaySettings(this)));
+            }
+            else if (t == Tools.Input)
+            {
+                first(L.T("Öffnen", "Open"), () => ClickTool(it, anchor));
                 items.Add(MI(L.T("Anzeigeeinstellungen von Windows …", "Windows display settings …"), () => Tools.OpenDisplaySettings(this)));
             }
             else if (t == Tools.Night)

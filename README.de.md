@@ -29,7 +29,7 @@ Nicht nur Programme. Alles, was sich unter Windows öffnen lässt, passt in die 
 - **Ordner** und **ganze Laufwerke**. Sie öffnen sich im Explorer, und Dateien, die man darauf zieht, werden dorthin kopiert.
 - **Webseiten (URLs):** einen Link oder die Adresse aus dem Browser in die Leiste ziehen, oder Rechtsklick → *Hinzufügen* → *Webseite (URL) …*
 - **Verknüpfungen** (`.lnk`, `.url`), auch die aus der alten Symbolleiste. ToolRow legt eine eigene Kopie an, das Icon funktioniert also auch dann noch, wenn das Original gelöscht ist.
-- **Windows-Werkzeuge**, die in ToolRow eingebaut sind: Lautstärkemixer, Bildschirmhelligkeit, Nachtmodus, Mikrofon stumm,
+- **Windows-Werkzeuge**, die in ToolRow eingebaut sind: Lautstärkemixer, Bildschirmhelligkeit, Monitoreingang, Nachtmodus, Mikrofon stumm,
   Desktop anzeigen und den Papierkorb (siehe unten).
 - **Gruppen** und **Trennlinien**, damit auch eine lange Leiste übersichtlich bleibt.
 
@@ -95,7 +95,7 @@ Ein Lautstärkemixer im Stil von Windows 11, direkt in der Leiste: Rechtsklick �
 ## Weitere Windows-Werkzeuge
 
 Rechtsklick → *Hinzufügen* → *Windows-Werkzeug*, oder den Namen in die Suche tippen (Strg+Enter legt sie in die Leiste).
-Der Tooltip jedes Icons zeigt den Stand: die Helligkeit, an oder aus, stumm, wie voll der Papierkorb ist.
+Der Tooltip jedes Icons zeigt den Stand: die Helligkeit, den Eingang jedes Monitors, an oder aus, stumm, wie voll der Papierkorb ist.
 
 ![Die Bildschirmhelligkeit über ihrem Icon in der Leiste](docs/screenshots/brightness.png)
 
@@ -103,6 +103,11 @@ Der Tooltip jedes Icons zeigt den Stand: die Helligkeit, an oder aus, stumm, wie
   also dieselbe Einstellung wie mit den Tasten am Monitor, den Bildschirm eines Laptops so wie Windows. Ein Monitor, der sich nicht einstellen lässt
   (DDC/CI im Monitormenü aus, ein Fernseher), sagt das. Mausrad über einer Zeile: 5 % pro Raste, sonst im Fenster
   oder über dem Icon in der Leiste: alle Bildschirme zugleich. Darunter sitzt der Schalter für den Nachtmodus.
+- **Monitoreingang:** schaltet einen Monitor auf einen anderen Eingang (HDMI, DisplayPort, USB-C …), ohne sein Bildschirmmenü, über DDC/CI.
+  Jeder Bildschirm zeigt die Eingänge, die er meldet, der aktuelle ist markiert; ein Klick schaltet um. Rechtsklick auf einen Eingang:
+  umbenennen („Laptop“ statt „USB-C“), ausblenden oder einen über seinen Wert hinzufügen; Rechtsklick auf einen Bildschirm: ausblenden.
+  Das Auge oben zeigt, was ausgeblendet ist. Manche Monitore verwenden eigene Werte oder antworten nicht mehr, sobald sie einen
+  anderen Eingang zeigen: Die lassen sich nur in eine Richtung oder gar nicht umschalten.
 - **Nachtmodus:** Ein Klick schaltet das Nachtlicht von Windows ein oder aus, der Mond wird bernsteinfarben, solange es an ist.
   Wurde der Nachtmodus nie eingerichtet, öffnet der Klick seine Einstellungen in Windows.
 - **Mikrofon:** Ein Klick schaltet alle Mikrofone stumm, also auch eines, das ein Telefonie-Programm statt des Windows-Standards nutzt.
@@ -169,8 +174,8 @@ Ganz unten: die Version von ToolRow, ein Link zu den Downloads auf GitHub und *J
 ## Befehlszeile
 
 - `ToolRow.exe /search` öffnet die Suche (startet ToolRow bei Bedarf), praktisch für eine Maustaste oder einen Launcher.
-- `ToolRow.exe /mixer` öffnet den Lautstärkemixer (startet ToolRow bei Bedarf), oder schließt ihn, wenn er offen ist. `/brightness` macht dasselbe
-  für die Bildschirmhelligkeit. `/mic`, `/nightlight`, `/desktop` und `/recyclebin` tun, was ein Klick auf ihr Icon tut.
+- `ToolRow.exe /mixer` öffnet den Lautstärkemixer (startet ToolRow bei Bedarf), oder schließt ihn, wenn er offen ist. `/brightness` und `/input` machen dasselbe
+  für die Bildschirmhelligkeit und den Monitoreingang. `/mic`, `/nightlight`, `/desktop` und `/recyclebin` tun, was ein Klick auf ihr Icon tut.
 - `ToolRow.exe /exit` beendet ToolRow sauber.
 
 ## Download und erster Start

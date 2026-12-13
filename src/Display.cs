@@ -31,13 +31,15 @@ namespace ToolRow
     public sealed class Displays
     {
         // Handle: a physical monitor handle is a small number counted from 0, so Ddc says whether it is there
-        class Phys { public bool Ddc; public IntPtr Handle; public int Min, Max; public string Wmi; }
+        // Raw/RawHandle: the monitor's handle even when it does not answer for the brightness (for the input)
+        class Phys { public bool Ddc; public IntPtr Handle; public int Min, Max; public string Wmi; public bool Raw; public IntPtr RawHandle; }
 
         readonly App app;
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly object sync = new object();
         readonly Dictionary<string, int> pendingSet = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         readonly List<Action> waiting = new List<Action>();
+        readonly List<Action> jobs = new List<Action>();
         bool pendingRefresh;
         int pendingNudge;
 
@@ -79,6 +81,19 @@ namespace ToolRow
             wake.Set();
         }
 
+        /// <summary>Runs work on the monitor thread (it may use the *Now methods), then done on the UI thread.</summary>
+        public void Job(Action work, Action done)
+        {
+            lock (sync)
+                jobs.Add(() =>
+                {
+                    try { work(); }
+                    catch (Exception ex) { App.Log("Displays: " + ex.GetType().Name + ": " + ex.Message); }
+                    if (done != null && app != null) app.Post(done);
+                });
+            wake.Set();
+        }
+
         void Worker()
         {
             while (true)
@@ -86,16 +101,17 @@ namespace ToolRow
                 wake.WaitOne();
                 while (true)
                 {
-                    bool refresh; int nudge; Dictionary<string, int> sets; List<Action> done;
+                    bool refresh; int nudge; Dictionary<string, int> sets; List<Action> done, work;
                     lock (sync)
                     {
                         refresh = pendingRefresh || (current == null && (pendingNudge != 0 || pendingSet.Count > 0));
                         nudge = pendingNudge;
                         sets = new Dictionary<string, int>(pendingSet, StringComparer.OrdinalIgnoreCase);
                         done = new List<Action>(waiting);
-                        pendingRefresh = false; pendingNudge = 0; pendingSet.Clear(); waiting.Clear();
+                        work = new List<Action>(jobs);
+                        pendingRefresh = false; pendingNudge = 0; pendingSet.Clear(); waiting.Clear(); jobs.Clear();
                     }
-                    if (!refresh && nudge == 0 && sets.Count == 0 && done.Count == 0) break;
+                    if (!refresh && nudge == 0 && sets.Count == 0 && done.Count == 0 && work.Count == 0) break;
                     try
                     {
                         if (refresh) current = ReadAll();
@@ -105,6 +121,7 @@ namespace ToolRow
                                 if (m.Brightness >= 0) Apply(m.Device, Math.Max(0, Math.Min(100, (m.Brightness + nudge * 5) / 5 * 5)));
                     }
                     catch (Exception ex) { App.Log("Brightness: " + ex.GetType().Name + ": " + ex.Message); }
+                    foreach (var j in work) j();
                     if (refresh || nudge != 0 || done.Count > 0)
                     {
                         var snapshot = new List<MonitorInfo>();
@@ -173,6 +190,7 @@ namespace ToolRow
                     if (GetPhysicalMonitorsFromHMONITOR(hmon, n, arr))
                     {
                         open.Add(arr);
+                        p.Raw = true; p.RawHandle = arr[0].hPhysicalMonitor;
                         int cur, max;
                         if (ReadVcp(arr[0].hPhysicalMonitor, out cur, out max))
                         {
@@ -242,6 +260,73 @@ namespace ToolRow
                 if (GetVCPFeatureAndVCPFeatureReply(h, VCP_LUMINANCE, IntPtr.Zero, out c, out m) && m > 0) { cur = (int)c; max = (int)m; return true; }
             }
             return false;
+        }
+
+        // ------------------------------------------------------------------ input (VCP 0x60)
+
+        /// <summary>
+        /// All screens with the input they show (monitor thread, inside Job). Reads the screens again, since a switch
+        /// may have made the monitor drop off and come back. Asks the monitors whose keys are not in capsKnown for their
+        /// list of inputs (a second or two each).
+        /// </summary>
+        internal List<InputScreen> ReadInputsNow(ICollection<string> capsKnown)
+        {
+            current = ReadAll();
+            var list = new List<InputScreen>();
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in current)
+            {
+                var s = new InputScreen { Device = m.Device, Name = m.Name, Detail = m.Detail, Builtin = m.Builtin };
+                int c;
+                seen.TryGetValue(m.Name, out c);
+                seen[m.Name] = ++c;
+                s.Key = c == 1 ? m.Name : m.Name + " #" + c;
+                Phys p;
+                if (!m.Builtin && phys.TryGetValue(m.Device, out p) && p.Raw)
+                {
+                    uint cur, max;
+                    for (int i = 0; i < 3 && !s.Ddc; i++)
+                    {
+                        if (i > 0) Thread.Sleep(60);
+                        if (GetVCPFeatureAndVCPFeatureReply(p.RawHandle, VCP_INPUT, IntPtr.Zero, out cur, out max)) { s.Ddc = true; s.Current = (int)(cur & 0xFF); }  // Dell: 0x0F0F for 0x0F
+                    }
+                    if (!s.Ddc) s.Ddc = p.Ddc;
+                    if (s.Ddc && !capsKnown.Contains(s.Key)) { s.CapsRead = true; s.Caps = ReadCaps(p.RawHandle); }
+                }
+                list.Add(s);
+            }
+            return list;
+        }
+
+        /// <summary>Switches a screen to an input (monitor thread, inside Job). Reads the screens again once if the handle has gone stale.</summary>
+        internal bool SetInputNow(string device, int value)
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt > 0 || current == null) current = ReadAll();
+                Phys p;
+                if (!phys.TryGetValue(device, out p) || !p.Raw) continue;
+                // a monitor may stop answering while it switches: a "no" is tried again
+                for (int i = 0; i < 3; i++)
+                {
+                    if (i > 0) Thread.Sleep(120);
+                    if (SetVCPFeature(p.RawHandle, VCP_INPUT, (uint)value)) return true;
+                }
+            }
+            return false;
+        }
+
+        static List<int> ReadCaps(IntPtr h)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (i > 0) Thread.Sleep(200);
+                uint len;
+                if (!GetCapabilitiesStringLength(h, out len) || len == 0) continue;
+                var sb = new System.Text.StringBuilder((int)len + 1);
+                if (CapabilitiesRequestAndCapabilitiesReply(h, sb, len)) return InputNames.ParseCaps(sb.ToString());
+            }
+            return null;
         }
 
         // ------------------------------------------------------------------ WMI (laptops)
@@ -324,6 +409,9 @@ namespace ToolRow
         const byte VCP_LUMINANCE = 0x10;
         [DllImport("dxva2.dll", SetLastError = true)] static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr h, byte code, IntPtr type, out uint cur, out uint max);
         [DllImport("dxva2.dll", SetLastError = true)] static extern bool SetVCPFeature(IntPtr h, byte code, uint value);
+        const byte VCP_INPUT = 0x60;
+        [DllImport("dxva2.dll", SetLastError = true)] static extern bool GetCapabilitiesStringLength(IntPtr h, out uint len);
+        [DllImport("dxva2.dll", SetLastError = true, CharSet = CharSet.Ansi)] static extern bool CapabilitiesRequestAndCapabilitiesReply(IntPtr h, System.Text.StringBuilder caps, uint len);
     }
 
     /// <summary>The names Windows shows for the screens ("DELL U4320Q"), by GDI device name (\\.\DISPLAY1).</summary>

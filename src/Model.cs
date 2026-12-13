@@ -58,6 +58,7 @@ namespace ToolRow
         public string UpdateLastCheck { get; set; }   // UTC, round-trip format
         public string UpdateLatest { get; set; }  // tag of the latest release as GitHub named it ("v1.3.0")
         public string UpdateNotified { get; set; }    // the tag the tray message was shown for (once per version)
+        public List<MonitorInputSettings> MonitorInputs { get; set; }   // names and hidden inputs of the monitor input tool
     }
 
     public class ItemsFile
